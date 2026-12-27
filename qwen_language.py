@@ -70,9 +70,11 @@ class Qwen:
         dt = dtype or (torch.float32 if self.device.type == "cpu" else torch.bfloat16)
         self.proc = AutoProcessor.from_pretrained(path, local_files_only=True, trust_remote_code=False)
         self.proc.image_processor.size = {"shortest_edge":65536, "longest_edge":pixels}
+        # A single visible device needs no model dispatch or Accelerate.
+        # Load with the final dtype before transferring to avoid an FP32 copy.
         self.model = Qwen3_5ForConditionalGeneration.from_pretrained(
             path, local_files_only=True, trust_remote_code=False, use_safetensors=True,
-            dtype=dt, attn_implementation="sdpa", device_map={"":str(self.device)})
+            dtype=dt, attn_implementation="sdpa").to(self.device)
         self.model.eval().requires_grad_(False)
         c = self.model.config.vision_config
         if (c.patch_size, c.spatial_merge_size, c.temporal_patch_size) != (16, 2, 2):
