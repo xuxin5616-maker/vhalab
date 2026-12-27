@@ -63,7 +63,10 @@ def commands(a):
     if getattr(a,"rebuild",False):
         yield ["preflight","--device",a.device,"--output",a.output/"environment.json","--model",a.model]
         yield ["check_all"]
-        yield ["native_index","--workspace",a.workspace,"--output",a.output,"--download-metadata"]
+        if getattr(a,"local_only",False):
+            yield ["local_annotations","--workspace",a.workspace,"--output",a.output]
+        else:
+            yield ["native_index","--workspace",a.workspace,"--output",a.output,"--download-metadata"]
         dataset = a.output/"dataset"
         base = ["fresh_scores","--root",dataset,"--source",a.workspace/"data"/"datasets"/"MVTec-AD",
                 "--device",a.device,"--threads",a.threads]

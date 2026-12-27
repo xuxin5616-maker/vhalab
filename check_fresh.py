@@ -12,6 +12,7 @@ from fresh_scores import exclusion, neighbors, write_map
 from fresh_audit import check_map, model_view
 from package_pilot import write
 from visa_experts import maps
+from local_annotations import annotations, table, pick
 
 
 def bad(f):
@@ -40,6 +41,26 @@ def test():
         torch.testing.assert_close(restored,field)
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
+        csv_path = root/"split.csv"
+        content = "object,split,label,image,mask\nb,test,normal,b.jpg,\na,test,anomaly,a.jpg,a.png\n"
+        csv_path.write_bytes(content.encode("utf8"))
+        original = table(csv_path)
+        csv_path.write_bytes(content.replace("\n","\r\n").encode("utf-8-sig"))
+        assert table(csv_path)==original
+        bad(lambda:pick("1cls.csv",[csv_path],False))
+        meta_file = root/"test.json"
+        questions = {"VisA/x":{"conversation":[{"Answer":"A","Options":{"A":"yes","B":"no"}}]}}
+        meta_file.write_bytes(json.dumps(questions).encode("utf8"))
+        refqa = annotations(meta_file)
+        questions["other"] = {}
+        meta_file.write_bytes(json.dumps(questions,sort_keys=True,indent=2).encode("utf-8-sig"))
+        assert annotations(meta_file)==refqa
+        questions["VisA/x"]["conversation"][0]["Answer"] = "B"
+        meta_file.write_bytes(json.dumps(questions).encode("utf8"))
+        assert annotations(meta_file)!=refqa
+        bad(lambda:pick("mmad.json",[meta_file],False))
+        meta_file.write_bytes(b'{"VisA/x":{},"VisA/x":{}}')
+        bad(lambda:annotations(meta_file))
         levels = [.2,.7]
         for shot,values,idx in [("zero",zero,zi),("one",one,oi)]:
             dest = root/(shot+".npz")

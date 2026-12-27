@@ -22,7 +22,8 @@ def run(mode,gpu,until):
     model = owner/"data"/"checkpoints"/"qwen"/"Qwen3.5-9B"
     local = owner/"data"/"datasets"/"MVTec-AD"
     data = owner/"data"/"vision_alignment"
-    runs = (data/"rebuilds") if mode=="rebuild" else owner/"outputs"/"vision_alignment"
+    rebuild = mode in {"rebuild","rebuild_local"}
+    runs = (data/"rebuilds") if rebuild else owner/"outputs"/"vision_alignment"
     for path in (local,data,runs,model):
         if owner not in path.resolve().parents:
             raise ValueError("Path resolves outside the project owner's work area")
@@ -43,13 +44,13 @@ def run(mode,gpu,until):
     if Path(server_run.__file__).resolve().parent!=project:
         raise RuntimeError("Unexpected module origin")
     stamp = datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d_%H%M%S")
-    out = runs/("q35_9b_"+mode+"_"+stamp)
+    out = runs/("q35_9b_"+("rebuild" if rebuild else mode)+"_"+stamp)
     use_visa = mode=="visa"
     a = Namespace(workspace=owner,model=model,data=data,output=out,device="cuda",gpu=gpu,
                   threads=4,pixels=384**2,until=until,experts_only=False,replicate=use_visa,
                   local_mvtec=local if mode=="offline" else None,batch_edits=1,stage_logs=True,
                   diagnostics=use_visa,ablations=use_visa,dry_run=False,download=use_visa,
-                  check_only=mode=="inspect",rebuild=mode=="rebuild")
+                  check_only=mode=="inspect",rebuild=rebuild,local_only=mode=="rebuild_local")
     print("Mode",mode,"Output",out,flush=True)
     server_run.launch(a)
 
@@ -57,7 +58,7 @@ def run(mode,gpu,until):
 if __name__=="__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--gpu",required=True,type=int)
-    parser.add_argument("--mode",required=True,choices=["inspect","offline","visa","rebuild"])
+    parser.add_argument("--mode",required=True,choices=["inspect","offline","visa","rebuild","rebuild_local"])
     parser.add_argument("--until",required=True,help="ISO-8601 time with UTC offset")
     opts = parser.parse_args()
     run(opts.mode,opts.gpu,opts.until)

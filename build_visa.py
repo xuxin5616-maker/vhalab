@@ -125,7 +125,7 @@ def collect(split_csv, annotation=None, seed=91, per_class=8, offset=0):
 
     mm = {}
     if annotation is not None:
-        with annotation.open(encoding="utf-8") as f:
+        with annotation.open(encoding="utf-8-sig") as f:
             mm = {k: v for k, v in json.load(f, object_pairs_hook=unique_keys).items() if k.startswith("VisA/")}
         unmatched = set(mm).difference(tests)
         if unmatched:

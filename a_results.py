@@ -56,6 +56,10 @@ def status(run):
         print(logs[-1],line[-88:])
     if "rebuild" in run.name:
         catalog = read(run,"dataset/index_complete.json",{})
+        if not catalog:
+            n = sum(1 for _ in file(run,"dataset/rgb").glob("*.jpg"))
+            meta = [p.name for p in file(run,"metadata").glob("*") if p.name in {"1cls.csv","mmad.json"}]
+            print("Copied",n,"RGBs, retrieved metadata",meta)
         print("VisA",catalog.get("queries"),"QA",catalog.get("qa_pairs"),
               "audited maps",read(run,"dataset/checks.json",{}).get("heatmaps"))
         for key in ("texture","qwen35","dino","rn18"):
@@ -96,3 +100,7 @@ if __name__=="__main__":
         raise ValueError("Expected work area/code/project layout")
     for profile in ("rebuild","offline","transfer"):
         status(latest(project.parent.parent,profile))
+    ck = project.parent.parent/"data"/"checkpoints"
+    if project.parent.parent in ck.resolve().parents:
+        print("Local DINO model folders",[p.name for p in ck.iterdir()
+              if "dino" in p.name.lower() and p.is_dir() and not p.is_symlink() and p.name.isprintable()][:8])

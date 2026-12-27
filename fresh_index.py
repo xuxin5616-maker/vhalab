@@ -76,7 +76,7 @@ def prepare(split, mm, images, output, seed=91):
         if pinned["split_sha256"]!=meta["split_sha256"] or pinned["annotation_sha256"]!=meta["annotation_sha256"]:
             raise ValueError("Unexpected raw data version")
         file_record = pinned["files"]
-    questions = json.loads(mm.read_text(encoding="utf8")) if mm else {}
+    questions = json.loads(mm.read_text(encoding="utf-8-sig")) if mm else {}
     output.mkdir(exist_ok=False,parents=True)
     evaluation = output/"evaluation"
     for name in ["rgb","evaluation","evaluation/masks","provenance"]:
