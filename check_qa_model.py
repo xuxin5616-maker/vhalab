@@ -31,13 +31,16 @@ def main():
     records = []
     for shots in (0, 1):
         batch = model.inputs(images[:shots+1], triad(row["product"], shots))
-        ctx = model.context(batch, views[:shots+1])
-        check = model.reference_check(batch, ctx, views[0])
+        native = model.encode_group(batch.pixel_values,batch.image_grid_thw)
+        ctx = model.context(batch,native)
+        check = model.reference_check(batch,ctx,native[0],native[1] if shots else None)
+        check["single_vs_packed_absmax"] = max(float((x.after.float()-y.after.float()).abs().max())
+                                                for x,y in zip(native,views))
         start = perf_counter()
         with torch.no_grad():
             logits = model.forward(ctx)
             parsed = model.score(logits)
-            torch.testing.assert_close(model.forward(ctx, views[0].after), logits)
+            torch.testing.assert_close(model.forward(ctx,native[0].after),logits)
         check.update(shots=shots, seconds_per_pass=(perf_counter()-start)/2,
                      output=parsed, resolution=views[0].grid, tokens=batch.input_ids.shape[1])
         print(check, flush=True)

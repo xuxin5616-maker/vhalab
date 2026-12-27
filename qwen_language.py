@@ -68,6 +68,7 @@ class Qwen:
             raise ValueError("Need local checkpoint and maximum area >= 65536 pixels")
         self.device = torch.device(device)
         dt = dtype or (torch.float32 if self.device.type == "cpu" else torch.bfloat16)
+        self.pair_native = dt != torch.float32
         self.proc = AutoProcessor.from_pretrained(path, local_files_only=True, trust_remote_code=False)
         self.proc.image_processor.size = {"shortest_edge":65536, "longest_edge":pixels}
         # A single visible device needs no model dispatch or Accelerate.
@@ -118,14 +119,38 @@ class Qwen:
     def encode_values(self, values, thw):
         if tuple(thw.shape) != (1, 3):
             raise ValueError("Encode one still image at a time")
-        t, h, w = thw[0].tolist()
-        if t != 1 or h % 2 or w % 2 or h*w*256 > self.max_pixels:
-            raise ValueError(f"Invalid still-image grid {t,h,w}")
-        out = self.model.model.get_image_features(pixel_values=values, image_grid_thw=thw)
-        if (out.last_hidden_state.shape != (h*w, self.width)
-                or out.pooler_output[0].shape != (h*w//4, self.out)):
-            raise ValueError("Token counts or channel dimensions disagree")
-        return View(out.last_hidden_state, out.pooler_output[0], (t, h, w))
+        return self.encode_group(values,thw)[0]
+
+    @torch.no_grad()
+    def encode_group(self,values,thw):
+        """Use the processor's true packed shape, including the support in BF16."""
+        if tuple(thw.shape) not in ((1,3),(2,3)):
+            raise ValueError("Expected one or two image grids")
+        grids = [tuple(v) for v in thw.tolist()]
+        counts = []
+        for t,h,w in grids:
+            if t!=1 or h%2 or w%2 or min(h,w)<2 or h*w*256>self.max_pixels:
+                raise ValueError(f"Invalid still-image grid {t,h,w}")
+            counts.append(h*w)
+        if values.size(0)!=sum(counts):
+            raise ValueError("Processor patch count mismatch")
+        out = self.model.model.get_image_features(pixel_values=values,image_grid_thw=thw,return_dict=True)
+        chunks = out.last_hidden_state.split(counts,dim=0)
+        if len(out.pooler_output)!=len(counts):
+            raise ValueError("Unexpected number of merged images")
+        views = []
+        for grid,n,x,z in zip(grids,counts,chunks,out.pooler_output):
+            if x.shape!=(n,self.width) or z.shape!=(n//4,self.out):
+                raise ValueError("Token counts or channel dimensions disagree")
+            views.append(View(x,z,grid))
+        return views
+
+    def merge_query(self,x,reference=None):
+        """Preserve the original GEMM shape. Replace only query placeholders."""
+        if reference is None or not self.pair_native:
+            return self.merger(x)
+        z = self.merger(torch.cat([x,reference.before],dim=0))
+        return z[:len(x)//4]
 
     @torch.no_grad()
     def context(self, batch, views):
@@ -174,17 +199,21 @@ class Qwen:
                           logits_to_keep=1,return_dict=True).logits[:,-1].float()
 
     @torch.no_grad()
-    def reference_check(self, batch, ctx, view):
+    def reference_check(self, batch, ctx, view, reference=None):
         direct = self.model(**batch, use_cache=False, logits_to_keep=1, return_dict=True).logits[0, -1].float()
-        replay = self.forward(ctx, self.merger(view.before))
+        z = self.merge_query(view.before,reference)
+        merger_error = float((z.float()-view.after.float()).abs().max())
+        replay = self.forward(ctx, z)
         ab = [self.letters["A"], self.letters["B"]]
         diff = (direct-replay).abs()
         rel = (direct-replay).norm()/direct.norm().clamp_min(1e-7)
-        # BF16 may batch one vs two differently. Always report the actual error.
+        # Same tolerance for 0/1-shot. Do not mask failed paired reconstruction.
         tol = 2e-4 if view.before.dtype == torch.float32 else 0.035
         if not (rel <= tol and torch.isfinite(diff).all()):
-            raise ValueError(f"Reference check failed, relative error {float(rel)}")
+            raise ValueError(f"Reference check failed, relative error {float(rel)}, "
+                             f"merger max {merger_error}, AB max {float(diff[ab].max())}")
         return {"relative_logit_error":float(rel), "max_error":float(diff.max()),
+                "merger_max_error":merger_error,
                 "ab_max_error":float(diff[ab].max()), "exact_top1":bool(direct.argmax()==replay.argmax())}
 
     def score(self, logits, letters="AB"):

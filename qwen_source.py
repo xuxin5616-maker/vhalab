@@ -67,7 +67,8 @@ def derivative(net, image, view, product, reverse):
 def support_margin(net, image, view, product, support_image, support_view):
     """For a diagnostic source threshold only. No 1-shot gradients enter fitting."""
     batch = net.inputs([image,support_image],triad(product,1))
-    ctx = net.context(batch,[view,support_view])
+    views = net.encode_group(batch.pixel_values,batch.image_grid_thw) if net.pair_native else [view,support_view]
+    ctx = net.context(batch,views)
     values = net.forward(ctx)
     return (values[net.letters["A"]]-values[net.letters["B"]]).detach().float().cpu()
 

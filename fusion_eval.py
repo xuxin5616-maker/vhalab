@@ -126,7 +126,7 @@ class Variants:
                     if axis=="toward":
                         step = -step
                 edited = x+step.to(x)
-            yield key,model.merger(edited)
+            yield key,model.merge_query(edited,ref)
 
 
 if __name__=="__main__":

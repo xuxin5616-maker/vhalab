@@ -4,10 +4,30 @@ import torch
 
 from qwen_eval import answerable, questions, select, variation_scores
 from qa_metrics import aggregate
-from qwen_language import triad
+from qwen_language import triad,Qwen
 from option_control import contrast, correct_logp
 from order_control import compare as compare_order
 from shot_factors import compare as compare_factors
+
+
+def packed_views():
+    net = Qwen.__new__(Qwen)
+    net.max_pixels,net.width,net.out,net.pair_native = 384**2,2,8,True
+    def merge(x):
+        return x.reshape(-1,8)+len(x)
+    net.merger = merge
+    def vision(pixel_values,image_grid_thw,return_dict):
+        assert return_dict
+        chunks = (image_grid_thw.prod(-1)//4).tolist()
+        return SimpleNamespace(last_hidden_state=pixel_values,pooler_output=merge(pixel_values).split(chunks))
+    net.model = SimpleNamespace(model=SimpleNamespace(get_image_features=vision))
+    x = torch.arange(40.).reshape(20,2)
+    q,r = net.encode_group(x,torch.tensor([[1,2,4],[1,6,2]]))
+    assert len(q.before)==8 and len(r.before)==12 and torch.equal(r.before,x[8:])
+    assert torch.equal(net.merge_query(q.before,r),q.after)
+    assert not torch.equal(net.merge_query(q.before),q.after)
+    assert torch.equal(net.merge_query(q.before+1,r),q.after+1)
+    assert torch.equal(r.after,merge(x)[2:])
 
 
 def interventions():
@@ -88,5 +108,6 @@ def check():
 
 
 if __name__=="__main__":
+    packed_views()
     check()
     interventions()

@@ -95,6 +95,8 @@ def read_baseline(path, config):
     if path is None:
         return {}
     base = json.loads((path/"config.json").read_text(encoding="utf-8"))
+    if base.get("pair_native",False)!=config.get("pair_native",False):
+        raise ValueError("Paired RGB caches must use the same encoding convention")
     if any(base[k]!=config[k] for k in ("model_config_sha256","index_sha256","version")):
         raise ValueError("Cached model, runtime or ordered index differs")
     if any(base["query_order"][p]!=k for p,k in config["query_order"].items()):
@@ -167,7 +169,7 @@ def evaluate(args, variants=None):
         raise FileExistsError("New output folder required")
     start = perf_counter()
     model = Qwen(args.model, args.device, args.pixels)
-    config = dict(args=vars(args), model_config_sha256=digest(args.model/"config.json"),
+    config = dict(args=vars(args), pair_native=model.pair_native, model_config_sha256=digest(args.model/"config.json"),
                   version=torch.__version__, query_order={p:fingerprint(rows) for p,rows in groups.items()},
                   index_sha256=digest(args.index))
     baseline = read_baseline(args.reuse, config)
@@ -199,9 +201,15 @@ def evaluate(args, variants=None):
                 for shots in args.shots:
                     images = [image, ref_im] if shots else [image]
                     views = [query, ref] if shots else [query]
+                    if shots and model.pair_native:
+                        # Use joint processor + tower for both, with per-image attention boundaries.
+                        pair = model.inputs(images,triad(product,shots))
+                        views = model.encode_group(pair.pixel_values,pair.image_grid_thw)
+                    active_query = views[0]
+                    active_ref = views[1] if shots else None
                     edits = {"rgb":None}
                     if variants is not None:
-                        for key, edit in variants(product, rows, i, query, ref if shots else None, model):
+                        for key, edit in variants(product, rows, i, active_query, active_ref, model):
                             if key in edits:
                                 raise ValueError("Duplicate method name")
                             edits[key] = edit
@@ -209,7 +217,7 @@ def evaluate(args, variants=None):
                         batch = model.inputs(images, question)
                         ctx = model.context(batch, views)
                         if shots not in checked:
-                            checked[shots] = model.reference_check(batch, ctx, query)
+                            checked[shots] = model.reference_check(batch, ctx, active_query, active_ref)
                             print("Replay verified", shots, checked[shots], flush=True)
                         computed = variation_scores(model,ctx,edits,options,args.batch_edits,checked[shots])
                         for method, z in edits.items():
