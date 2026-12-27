@@ -23,7 +23,7 @@ def run(mode,gpu,until):
     local = owner/"data"/"datasets"/"MVTec-AD"
     data = owner/"data"/"vision_alignment"
     rebuild = mode in {"rebuild","rebuild_local"}
-    runs = (data/"rebuilds") if rebuild else owner/"outputs"/"vision_alignment"
+    runs = (data/"rebuilds") if rebuild or mode=="multi" else owner/"outputs"/"vision_alignment"
     for path in (local,data,runs,model):
         if owner not in path.resolve().parents:
             raise ValueError("Path resolves outside the project owner's work area")
@@ -51,7 +51,7 @@ def run(mode,gpu,until):
                   local_mvtec=local if mode=="offline" else None,batch_edits=1,stage_logs=True,
                   diagnostics=use_visa,ablations=use_visa,dry_run=False,download=use_visa,
                   check_only=mode=="inspect",rebuild=rebuild,local_only=mode=="rebuild_local",
-                  paths=mode if mode in {"paths","visa_paths"} else None,
+                  multi=mode=="multi",paths=mode if mode in {"paths","visa_paths"} else None,
                   transfer=mode=="transfer",writer=mode if mode in {"channels","target"} else None)
     print("Mode",mode,"Output",out,flush=True)
     server_run.launch(a)
@@ -60,7 +60,7 @@ def run(mode,gpu,until):
 if __name__=="__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--gpu",required=True,type=int)
-    parser.add_argument("--mode",required=True,choices=["inspect","offline","visa","rebuild","rebuild_local","transfer","channels","target","paths","visa_paths"])
+    parser.add_argument("--mode",required=True,choices=["inspect","offline","visa","rebuild","rebuild_local","transfer","channels","target","paths","visa_paths","multi"])
     parser.add_argument("--until",required=True,help="ISO-8601 time with UTC offset")
     opts = parser.parse_args()
     run(opts.mode,opts.gpu,opts.until)

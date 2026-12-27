@@ -10,7 +10,7 @@ import sys
 
 
 def latest(owner,key):
-    base = (owner/"data"/"vision_alignment"/"rebuilds" if key=="rebuild" else
+    base = (owner/"data"/"vision_alignment"/"rebuilds" if key in {"rebuild","multi"} else
             owner/"outputs"/"vision_alignment")
     if owner not in base.resolve().parents:
         raise ValueError("Work area only")
@@ -54,7 +54,7 @@ def status(run):
         line = next((v.strip() for v in reversed(lines) if v.strip()),"")
         line = "".join(c if c.isprintable() else " " for c in line)
         print(logs[-1],line[-88:])
-    if "rebuild" in run.name:
+    if "rebuild" in run.name or "9b_multi_" in run.name:
         catalog = read(run,"dataset/index_complete.json",{})
         if not catalog:
             n = sum(1 for _ in file(run,"dataset/rgb").glob("*.jpg"))
@@ -62,7 +62,7 @@ def status(run):
             print("Copied",n,"RGBs, retrieved metadata",meta)
         print("VisA",catalog.get("queries"),"QA",catalog.get("qa_pairs"),
               "audited maps",read(run,"dataset/checks.json",{}).get("heatmaps"))
-        for key in ("texture","qwen35","dino","rn18"):
+        for key in ("texture","qwen35","siglip","dino","rn18"):
             item = read(run,"dataset/heatmaps/"+key+"/complete.json")
             if item:
                 print(key,item["maps"],item["quantiles"])

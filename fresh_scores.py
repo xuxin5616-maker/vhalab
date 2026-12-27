@@ -23,13 +23,14 @@ from visa_experts import Extract, calibrate
 
 
 SHOTS = ("zero","one")
-GRID = {"texture":32,"rn18":28,"dino":32,"qwen35":24}
+GRID = {"texture":32,"rn18":28,"dino":32,"qwen35":24,"siglip":27}
 
 
 class QwenTokens:
     """Frozen vision-only retrieval at blocks 9, 18 and 27. No language weights."""
-    def __init__(self, weights, device):
+    def __init__(self, weights, device, cache=None):
         self.encoder, self.grid, self.device = "qwen35", 24, device
+        self.cache = cache
         self.net = t = Tower("qwen35",weights)
         if t.depth!=27 or t.count!=576 or t.group!=2:
             raise ValueError("Expected Qwen3.5-9B vision weights")
@@ -41,6 +42,17 @@ class QwenTokens:
     @torch.no_grad()
     def __call__(self, path):
         states = self.net.prefix(rgb(path).to(self.device),[18,9,0])
+        if self.cache is not None and path.parent.name=="rgb":
+            from safetensors.torch import save_file
+            target = self.cache/(path.stem+".safetensors")
+            if target.exists():
+                raise FileExistsError("Will not overwrite a visual feature")
+            # Keep the native Qwen merge order for future connector experiments.
+            # These arrays never enter similarity or heatmap computation.
+            half = {f"block{27-k}":states[k][0].cpu().to(torch.float16).contiguous() for k in (18,9,0)}
+            if not all(torch.isfinite(t).all() for t in half.values()):
+                raise ValueError("Half precision overflow in feature cache")
+            save_file(half,str(target),metadata=dict(order="Qwen2x2",sha256=digest(path),side="24"))
         x = [F.normalize(states[k][0,self.unsort].float(),dim=-1) for k in (18,9,0)]
         return F.normalize(torch.cat(x,dim=-1),dim=-1)
 
@@ -71,7 +83,7 @@ def model_hashes(encoder,weights):
         if not count:
             raise ValueError("No visual tensors")
         return {"visual_tensors":h.hexdigest()}
-    needed = ["model.safetensors"]+(["config.json"] if encoder=="dino" else [])
+    needed = ["model.safetensors"]+(["config.json"] if encoder in {"dino","siglip"} else [])
     return {k:digest(local_path(weights,k)) for k in needed}
 
 
@@ -152,7 +164,7 @@ def write_map(path,raw,index,levels):
 
 
 @torch.no_grad()
-def generate(root,encoder,weights,source,manifest,device,threads):
+def generate(root,encoder,weights,source,manifest,device,threads,cache=None):
     if threads<1:
         raise ValueError("Expected positive thread count")
     torch.set_num_threads(threads)
@@ -163,7 +175,15 @@ def generate(root,encoder,weights,source,manifest,device,threads):
         raise ValueError("Choose an unused expert folder inside the new dataset")
     start = utc()
     fingerprints = model_hashes(encoder,weights)
-    expert = QwenTokens(weights,device) if encoder=="qwen35" else Extract(encoder,weights,device)
+    if cache is not None:
+        if encoder!="qwen35" or cache.exists() or root.parent not in cache.resolve().parents or root in cache.resolve().parents:
+            raise ValueError("Use a new, separate sibling folder for Qwen states")
+        cache.mkdir(parents=True,exist_ok=False)
+    if encoder=="siglip":
+        from siglip_expert import SiglipExpert
+        expert = SiglipExpert(weights,device)
+    else:
+        expert = QwenTokens(weights,device,cache) if encoder=="qwen35" else Extract(encoder,weights,device)
     if expert.grid!=GRID[encoder]:
         raise ValueError("Unexpected expert grid")
     print("Regenerating from photos",encoder,device,len(rows),flush=True)
@@ -195,15 +215,22 @@ def generate(root,encoder,weights,source,manifest,device,threads):
         raise ValueError("Incomplete generation or weight change")
     code = {n:digest(Path(__file__).with_name(n)) for n in
             ("fresh_scores.py","fresh_index.py","build_pilot.py","visa_experts.py","frozen_towers.py")}
+    if encoder=="siglip":
+        code["siglip_expert.py"] = digest(Path(__file__).with_name("siglip_expert.py"))
     result = dict(encoder=encoder,started=start,finished=utc(),code=code,weights=fingerprints,
                   source_normal_ids=names,source_fingerprints=source_files,dataset_photos=photos,
                   quantiles={k:v.tolist() for k,v in levels.items()},photo_index_sha256=signature,
                   queries=len(rows),shots=list(SHOTS),grid=expert.grid,maps=len(created),device=device,
-                  torch=str(torch.__version__),input_wh=384 if encoder=="qwen35" else 448,
+                  torch=str(torch.__version__),input_wh={"qwen35":384,"siglip":378}.get(encoder,448),
                   shape="rows,cols",transform="full frame bicubic resize, no crop, no padding",
                   distance="1 - mean of top 3 cosine similarities",neighbors="raster index, row * grid + col",
                   zero="query only, exclude Chebyshev radius 2",one="one fixed training normal")
     write_json(out/"sha256.json",created)
+    if cache is not None:
+        if len(list(cache.glob("*.safetensors")))!=len(photos):
+            raise ValueError("Incomplete visual sidecar")
+        write_json(cache/"complete.json",dict(photos=len(photos),weights=fingerprints,code=code,order="Qwen2x2",
+                    blocks=[9,18,27],storage="float16",photo_index_sha256=signature))
     result["sha256_manifest"] = digest(out/"sha256.json")
     write_json(out/"complete.json",result)
     print(encoder,"verified",len(created),"regenerated score files",flush=True)
@@ -217,6 +244,7 @@ if __name__=="__main__":
     p.add_argument("--weights",type=Path)
     p.add_argument("--manifest",type=Path)
     p.add_argument("--device",choices=["cpu","cuda"],default="cpu")
+    p.add_argument("--cache",type=Path,help="Optionally save Qwen states separately for alignment tests")
     p.add_argument("--threads",type=int,default=4)
     a = p.parse_args()
-    generate(a.root,a.encoder,a.weights,a.source,a.manifest,a.device,a.threads)
+    generate(a.root,a.encoder,a.weights,a.source,a.manifest,a.device,a.threads,a.cache)

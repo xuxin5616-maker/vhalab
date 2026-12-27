@@ -109,3 +109,7 @@
 !score_onevision.py
 !check_onevision.py
 !a_model_check.py
+!siglip_expert.py
+!multi_run.py
+!a_multimaps.py
+!check_siglip.py

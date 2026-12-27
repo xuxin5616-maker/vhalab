@@ -86,7 +86,7 @@ def run(root,out,experts=None):
         groups[row["product"]].append(row)
     checks = {}
     for expert in experts:
-        if expert not in ("dino","rn18","texture","qwen35"):
+        if expert not in ("dino","rn18","texture","qwen35","siglip"):
             raise ValueError(expert)
         info = json.loads((root/"heatmaps"/expert/"complete.json").read_text(encoding="utf8"))
         if info["photo_index_sha256"]!=index or info["maps"]!=len(rows)*2:

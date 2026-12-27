@@ -40,11 +40,20 @@ def line(prefix,report,kind,control):
 
 
 def summary(owner):
-    from a_results import latest,read
-    table = {k:latest(owner,k) for k in ("channels","transfer","target","paths","visa_paths")}
+    from a_results import latest,read,file
+    table = {k:latest(owner,k) for k in ("channels","transfer","target","paths","visa_paths","multi")}
     for v in table.values():
         if v:
             tail(v)
+    if table["multi"]:
+        multi = table["multi"]
+        check = read(multi,"dataset/checks.json")
+        if check:
+            print("Audited",check["queries"],check["heatmaps"],check["qa_pairs"],"gallery",
+                  file(multi,"dataset/review.html").exists())
+            for expert,methods in read(multi,"metrics/report.json",{}).get("summaries",{}).get("remaining",{}).items():
+                print(expert,"remaining 0+1 AUC AP",*[pct(methods[k][v]) for k in ("zero","one")
+                                                   for v in ("image_auc","patch_ap")])
     print("Acc AUC FP/FN symAUC 0-shot | 1-shot / 1-shot paired AUC vs RGB and spatial control (pp)")
     src = table["channels"]
     if src:

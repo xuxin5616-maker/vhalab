@@ -78,6 +78,6 @@ if __name__=="__main__":
     for key in ("root","images","index","output"):
         p.add_argument("--"+key,type=Path,required=True)
     p.add_argument("--gate",type=Path)
-    p.add_argument("--expert",choices=["dino","qwen35","rn18","texture"],required=True)
+    p.add_argument("--expert",choices=["dino","qwen35","rn18","texture","siglip"],required=True)
     a = p.parse_args()
     pack(a.root,a.images,a.index,a.output,a.expert,a.gate)
