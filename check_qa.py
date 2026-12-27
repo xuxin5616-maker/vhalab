@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 import torch
 
-from qwen_eval import answerable, questions, select, variation_scores
+from qwen_eval import answerable, check_deadline, questions, select, variation_scores
 from qa_metrics import aggregate
 from qwen_language import triad,Qwen
 from option_control import contrast, correct_logp
@@ -131,6 +131,15 @@ def check():
 
 
 if __name__=="__main__":
+    check_deadline(None)
+    check_deadline("2099-02-24T00:30:00+00:00")
+    for cutoff,kind in [("2020-01-01T08:00:00+08:00",TimeoutError),("2020-01-01T00:00:00",ValueError)]:
+        try:
+            check_deadline(cutoff)
+        except kind:
+            pass
+        else:
+            raise AssertionError("Unenforced cutoff")
     packed_views()
     check()
     interventions()

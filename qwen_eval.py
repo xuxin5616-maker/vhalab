@@ -5,10 +5,11 @@ validity. No answers, metadata or earlier MMAD questions enter the next prompt.
 """
 import argparse
 from collections import Counter
+from datetime import datetime
 from hashlib import sha256
 import json
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter,time
 
 from safetensors import safe_open
 from safetensors.torch import save_file
@@ -146,9 +147,21 @@ def variation_scores(model, ctx, edits, options, batch_size, check):
     return out
 
 
+def check_deadline(until):
+    """A finite evaluation may stop early. Never mark a partial run complete."""
+    if until is not None:
+        end = datetime.fromisoformat(until)
+        if end.tzinfo is None:
+            raise ValueError("Include an explicit UTC offset in --until")
+        if time()>=end.timestamp():
+            raise TimeoutError("Evaluation window closed")
+
+
 @torch.no_grad()
 def evaluate(args, variants=None):
     """variants(product, rows, index, view, ref_or_none, qwen) yields (name, query_embedding)."""
+    until = getattr(args,"until",None)
+    check_deadline(until)
     torch.set_num_threads(args.threads)
     groups = load_pilot(args.index)
     if args.products:
@@ -193,6 +206,7 @@ def evaluate(args, variants=None):
                 if args.cache:
                     dump_view(ref, cache/(product+"_support.safetensors"), model)
             for i in select(rows, args.per_label):
+                check_deadline(until)
                 row = rows[i]
                 image = read_rgb(args.images/row["image"])
                 query = view_from_image(image,product+"_"+str(i)+".safetensors")
@@ -214,6 +228,7 @@ def evaluate(args, variants=None):
                                 raise ValueError("Duplicate method name")
                             edits[key] = edit
                     for task, qi, question, options, answer, pair in questions(row, shots, args.tasks, ann):
+                        check_deadline(until)
                         batch = model.inputs(images, question)
                         ctx = model.context(batch, views)
                         if shots not in checked:
@@ -255,6 +270,7 @@ def parser():
     for key in ("model", "images", "index", "output"):
         p.add_argument("--"+key, type=Path, required=True)
     p.add_argument("--mmad", type=Path)
+    p.add_argument("--until",help="Optional ISO 8601 end time with offset, checked before each prompt")
     p.add_argument("--shots", nargs="+", type=int, choices=[0, 1], default=[0, 1])
     p.add_argument("--tasks", nargs="+", choices=["v0", "reverse", *MMAD_TASKS, "mmad"],
                    default=["v0"])
