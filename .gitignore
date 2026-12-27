@@ -68,3 +68,6 @@
 !fresh_scores.py
 !fresh_audit.py
 !native_index.py
+!a_check_gpu.py
+!a_train_9b.py
+!a_visa_maps.py

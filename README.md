@@ -4,6 +4,8 @@ Code for a controlled test of local evidence in frozen Qwen3.5 vision and langua
 
 ## Running
 
+In an activated Linux Conda terminal, use `python a_check_gpu.py` for a CUDA matrix product and package check. The training run is `python a_train_9b.py`, and rebuilding maps is `python a_visa_maps.py`. Each is a separate, manual invocation. Full-file commands in the VS Code Python extension also work in a dedicated remote terminal. The check and training profiles default to GPU 2, the rebuild profile to GPU 3. Choose an available card with `--gpu`, and pass an ISO-8601 `--until` including the UTC offset to change the example cutoff. Run only in the intended workspace. No job is started on import.
+
 - Clone this directory under an assigned workspace's `code` folder. Supply the local checkpoint at `data/checkpoints/qwen/Qwen3.5-9B` in that workspace. Use a compatible Python environment. See `requirements-qa.txt` for the reference package versions.
 - Run `python -B check_all.py` for offline unit tests. No weights are needed for those tests.
 - On Linux, open the repository folder or `experiment.code-workspace` and choose the appropriate Python interpreter. The IDE profiles require the existing `qwen38-gpu` or `triad` environments and use the internal debugger. Select a free device. Check the example deadline before use. There is no automatic launch or installation.

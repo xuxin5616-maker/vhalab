@@ -8,6 +8,14 @@ import sys
 
 def inspect(device,model):
     import torch
+    print("PyTorch",torch.__version__,"CUDA runtime",torch.version.cuda,flush=True)
+    if device=="cuda":
+        if not torch.cuda.is_available():
+            raise RuntimeError("CUDA is unavailable in this environment")
+        x = torch.ones((32,32),device="cuda",dtype=torch.float32)
+        if (x@x).mean().item()!=32.:
+            raise RuntimeError("CUDA computation failed")
+        print("FP32 matmul passed",torch.cuda.get_device_name(0),flush=True)
     import torchvision
     import transformers
     from transformers import Dinov2Model
@@ -35,7 +43,7 @@ def inspect(device,model):
         if model and not torch.cuda.is_bf16_supported():
             raise RuntimeError("The chosen CUDA device must support BF16 for this Qwen experiment")
         free,total = torch.cuda.mem_get_info(0)
-        info.update(cuda=torch.version.cuda,name=torch.cuda.get_device_name(0),logical_device=0,
+        info.update(cuda=torch.version.cuda,name=torch.cuda.get_device_name(0),logical_device=0,fp32_matmul=True,
                     free_mib=free//(1024**2),total_mib=total//(1024**2))
     return info
 

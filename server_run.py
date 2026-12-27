@@ -262,6 +262,13 @@ def launch(a):
                     print(info,flush=True)
                     if a.device=="cuda" and not getattr(a,"check_only",False) and info["free_mib"]<24576:
                         raise RuntimeError("Too little free memory for a single-GPU 9B run")
+            except subprocess.CalledProcessError:
+                if getattr(a,"stage_logs",False):
+                    with (a.output/name).open("rb") as log:
+                        log.seek(max(0,log.seek(0,2)-3000))
+                        print(log.read().decode("utf8","replace"),flush=True)
+                journal.write("Stage failed "+str(i)+"\n")
+                raise
             except subprocess.TimeoutExpired:
                 # subprocess.run kills and waits for this process only.
                 journal.write("Interrupted this stage at the requested time. Partial outputs are incomplete.\n")
