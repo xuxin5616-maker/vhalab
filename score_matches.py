@@ -40,9 +40,9 @@ def pairs(rows,names):
             if rows and all(a in r and b in r for r in rows)}
 
 
-def type_summary(products):
+def type_summary(products,blocks=(9,18,27)):
     names = [(f"{k}.residual",f"{k}.{b}") for b in ("fixed","wrong","coordinate","uniform")
-             for k in (9,18,27)]
+             for k in blocks]
     names += [("away",b) for b in ("merged","toward","misplaced")]
     totals = {k:sum(r["counts"][k] for r in products.values())
               for k in ("gallery","queries","usable","comparisons")}

@@ -7,7 +7,7 @@ if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("Tests require Python assertions")
     scripts = ("alignment","registration","integration","semantic","projected","visa","qa",
-               "task_alignment","budget","defect_types","fresh","matches","writers","reference")
+               "task_alignment","budget","defect_types","fresh","matches","writers","reference","onevision")
     for script in scripts:
         print("Checking",script,flush=True)
         runpy.run_path(str(Path(__file__).with_name("check_"+script+".py")),run_name="__main__")
