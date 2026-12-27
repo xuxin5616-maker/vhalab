@@ -104,6 +104,29 @@ def check():
     assert res["joint"]["corrected"]==1 and res["joint"]["harmed"]==0
     assert res["joint"]["macro"]["auc"]==1 and res["joint"]["macro"]["first_accuracy"]==.5
     assert res["joint"]["macro"]["first_valid"]==.5 and res["joint"]["macro"]["choice_accuracy"]==1
+    from paired_answers import compare as pairs
+    results = pairs([dict(r,image_grid=[1,8,8]) for r in records])
+    m = next(r for r in results if r["method"]=="joint")
+    assert m["total"]["fp"]==0 and m["total"]["fn"]==0
+    assert m["paired"]["rgb"]["prevented_fp"]==1 and m["paired"]["rgb"]["new_fn"]==0
+    assert m["paired"]["rgb"]["delta"]["acc"]["mean"]==.5
+    for bad_rows in (records+[records[1]],records[1:]):
+        try:
+            pairs([dict(r,image_grid=[1,8,8]) for r in bad_rows])
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Missing or duplicated prediction accepted")
+    from argparse import Namespace
+    from cross_domain import plan
+    from pathlib import Path
+    args = Namespace(output=Path("transfer"),device="cuda",threads=4,pixels=147456,
+                     model=Path("vision"),batch_edits=1)
+    stages = list(plan(args,Path("dataset"),Path("fit"),Path("images"),Path("split"),Path("qa")))
+    assert all(Path(__file__).with_name(s[0]+".py").is_file() for s in stages)
+    assert [s[-1] for s in stages if s[0]=="build_visa"]==[0,8]
+    assert sum(s[0]=="qwen_eval" for s in stages)==2
+    assert all("--download" not in s for s in stages)
     print("OK: independent prompts, order, support, invalid tokens, paired metrics")
 
 

@@ -60,6 +60,10 @@ def offline_commands(a):
 
 
 def commands(a):
+    if getattr(a,"transfer",False):
+        from cross_domain import commands as transfer_commands
+        yield from transfer_commands(a)
+        return
     if getattr(a,"rebuild",False):
         yield ["preflight","--device",a.device,"--output",a.output/"environment.json","--model",a.model]
         yield ["check_all"]

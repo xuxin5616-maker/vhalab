@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-Hans"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; script-src 'self' file: 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none';base-uri 'none'">
+<title>VisA · 逐块匹配与异常热图</title>
+<style>
+:root{--ink:#132d30;--body:#365151;--green:#086453;--soft:#e4efe9;--border:#d2dfd9;--paper:#f5f7f4;--blue:#1264b1;--orange:#c34e13}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.58 "Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:1610px;margin:auto;padding:28px 4.4vw 55px}header,.line,.filters,.inline,.nav,.score,.chips{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;margin:0 0 20px}h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,2.5vw,34px);letter-spacing:-.035em;line-height:1.26}h2{font-size:19px}h3{font-size:15px}
+small,.note,figcaption,p{color:var(--body);font-size:13px}#n{font-size:13px;font-variant-numeric:tabular-nums}
+.kicker{font-size:11px;font-weight:700;letter-spacing:.16em;color:var(--green);margin-bottom:7px}
+select,input,button{border:1px solid #becfc9;border-radius:7px;background:white;font:inherit;color:var(--ink);padding:7px 11px;min-width:0}
+button,select{cursor:pointer}button:hover{border-color:var(--green);background:#edf8f2}button:disabled{opacity:.4;cursor:default}
+button[aria-pressed=true],button.primary{background:var(--green);color:white;border-color:var(--green)}
+input[type=range],input[type=checkbox]{accent-color:var(--green);vertical-align:middle;margin:0}
+:focus-visible{outline:3px solid #4ca899;outline-offset:3px}
+.panel{background:white;border:1px solid var(--border);padding:19px 21px;border-radius:12px;margin:16px 0}
+.filters{gap:12px;align-items:flex-end}.filters label,.field{display:flex;flex-direction:column;gap:5px;color:var(--body);font-size:13px;font-weight:600}
+.filters input,.filters select{font-weight:400;font-size:14px}.search{flex:1;min-width:150px}.search input{width:100%}
+.line{justify-content:space-between}.nav button{font-size:14px;line-height:22px}.nav{gap:7px}.nav #at{min-width:86px;text-align:center}
+label.inline,.inline{font-size:14px;color:var(--body);gap:9px}.nav label{font-size:14px}
+#title{display:flex;gap:12px;align-items:center}#label{font-size:13px;padding:3px 9px;border-radius:5px;background:#e3f3ea;color:var(--green)}
+#label.bad{background:#fbebdf;color:#983c0f}
+#headerLine{margin-bottom:14px}#memo{word-break:break-all;margin-top:4px}
+.line.tools{padding:13px 0 14px;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.stage{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:19px 0 14px}
+figure{margin:0;min-width:0}figcaption{margin-top:6px;word-break:break-word;font-size:13px}
+canvas{display:block;background:#10252b;width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;border-radius:7px;touch-action:manipulation}
+#query{cursor:crosshair}.legend{width:130px;height:9px;background:linear-gradient(90deg,#263071,#208a97,#ecd764,#e77236,#b32645);border-radius:7px}
+.labelbar{display:flex;justify-content:space-between;gap:7px;align-items:center;margin:0 0 8px;flex-wrap:wrap}
+.score{background:#eff4f0;padding:14px 17px;display:grid;grid-template-columns:1fr 1fr 1fr 1.7fr;border-radius:7px;gap:16px}
+.score b{font-size:clamp(18px,1.8vw,24px);font-family:Consolas,monospace;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.25}
+.score span{display:block;font-size:12px;color:var(--body);margin-bottom:4px}.score #matches{font-size:16px}
+details{border-top:1px solid var(--border);padding:11px 0;margin:0}summary{cursor:pointer;font-weight:600}details p{margin:7px 0}
+#qa{margin-top:12px}#qa li{font-size:14px}#qa ul{list-style:none;padding-left:4px}#qa .right{color:var(--green);font-weight:700;background:var(--soft);padding:2px 5px}
+footer{font-size:13px;color:var(--body);max-width:1020px}code{font-size:13px;color:var(--green);overflow-wrap:anywhere}
+#warning{font-size:14px;color:#a2390b;margin:12px 0}.dim{opacity:.35;pointer-events:none}
+[hidden]{display:none!important}
+@media(max-width:760px){main{padding:17px 14px}.panel{padding:14px}.stage{grid-template-columns:1fr}.score{grid-template-columns:1fr 1fr}.search{flex:1 1 100%}header{gap:6px}.line.tools{align-items:flex-start}.filters{display:grid;grid-template-columns:1fr 1fr}.search{grid-column:1/-1}.filters button{align-self:end}.field{min-width:0}}
+</style>
+</head><body><main>
+<header><div><div class="kicker">VISUAL ANOMALY · VisA × MMAD</div><h1>异常热图与局部匹配</h1></div><div id="n"></div></header>
+<section class="panel filters" aria-label="筛选样本">
+<label>产品<select id="product"><option value="">全部产品</option></select></label>
+<label>原图标注<select id="truth"><option value="">正常和异常</option><option value="1">仅异常</option><option value="0">仅正常</option></select></label>
+<label>评测分组<select id="cohort"><option value="">全部</option><option value="remaining">新样本</option><option value="pilot">首批</option><option value="replication">复核批</option></select></label>
+<label class="search">搜索文件路径或图片编号<input id="search" type="search" placeholder="例如 pcb1 或 057.JPG"></label>
+<button id="clear">清空筛选</button></section>
+<div id="warning" role="status" hidden></div>
+<section class="panel" id="detail">
+<div id="headerLine" class="line">
+<div><div id="title"><h2 id="name">正在载入</h2><span id="label"></span></div><p id="memo"></p></div>
+<div class="nav"><button id="prev" aria-label="上一张">← 上一张</button><span id="at" aria-live="polite"></span><button class="primary" id="next">下一张 →</button></div></div>
+<div class="line tools">
+<div class="inline">
+<label>专家 <select id="net" aria-label="选择专家"></select></label>
+<button id="zero" aria-pressed="false">0-shot</button><button id="one" aria-pressed="true">1-shot</button>
+</div>
+<div class="inline">
+<label>热图强度 <input aria-label="热图显示强度" id="alpha" type="range" min="0" max="95" value="62"></label>
+<label><input type="checkbox" id="gt"> 显示真值</label>
+<label><input type="checkbox" id="pin" checked> 切换时保留位置</label>
+<button id="peak">最高分位置</button></div></div>
+<div class="stage">
+<figure><div class="labelbar"><h3>待检原图</h3><div class="inline"><small>0</small><div class="legend" aria-label="热图从低到高"></div><small>1</small></div></div>
+<canvas id="query" width="1000" height="750" tabindex="0" aria-label="单击原图或用方向键选择待检图块"></canvas>
+<figcaption id="left"></figcaption></figure>
+<figure><div class="labelbar"><h3 id="supportName">正常参考图</h3><small>① ② ③ 按相似度排列</small></div>
+<canvas id="ref" width="1000" height="750" aria-label="对应的三个最近邻位置"></canvas>
+<figcaption id="right"></figcaption></figure>
+</div>
+<div class="score">
+<div><span>当前图块 · 行，列</span><b id="cell">—</b></div>
+<div><span>连续热图分数</span><b id="heat">—</b></div>
+<div><span>原始余弦距离</span><b id="dist">—</b></div>
+<div><span>右图中对应的三个位置</span><b id="matches">—</b></div>
+</div>
+<p style="margin-top:11px" id="explain"></p>
+</section>
+<section class="panel" id="qadetail"><div class="line"><h2>MMAD 问答</h2><span class="note">展开问题可查看原始选项和标注答案</span></div><div id="qa"></div></section>
+<footer>计数从 0 开始。点击左图，或选中左图后用方向键查看匹配。热图分数来自独立的 MVTec 正常图校准，不代表缺陷概率。显示强度只控制页面颜色。按 ← 或 → 翻页。本页用于离线复核，训练和推理请读取独立的 <code>inputs_0shot.jsonl</code> 或 <code>inputs_1shot.jsonl</code>。</footer>
+<script>
+const catalog=__REVIEW__;
+const $=id=>document.getElementById(id), format=x=>x.toLocaleString('zh-CN')
+const nets={dino:'DINOv2-S/14',rn18:'ResNet-18',qwen35:'Qwen3.5-9B 视觉塔',texture:'颜色与梯度'}
+const cohorts={pilot:'首批',replication:'复核批',remaining:'新样本'}
+let selected=[],index=0,shot=1,current=null,field=null,chosen=0,expected='',images=null,sourceGrid=null,request=0
+let point=null
+$('n').textContent=[format(catalog.rows.length)+' 张图',format(catalog.count)+' 张热图',format(catalog.qa)+' 道题'].join('　/　')
+for(const p of [...new Set(catalog.rows.map(r=>r[1]))].sort())$('product').add(new Option(p,p))
+for(const n of catalog.nets)$('net').add(new Option(nets[n]||n,n))
+if(catalog.nets.includes('dino'))$('net').value='dino'
+const asBuffer=s=>Uint8Array.from(atob(s),ch=>ch.charCodeAt(0)).buffer
+function say(text){$('warning').hidden=!text;$('warning').textContent=text}
+function setShot(n){shot=n;$('zero').setAttribute('aria-pressed',String(n===0));$('one').setAttribute('aria-pressed',String(n===1));chooseField()}
+function filter(){
+ let needle=$('search').value.trim().toLowerCase(),product=$('product').value,truth=$('truth').value,cohort=$('cohort').value
+ selected=catalog.rows.filter(r=>(!product||r[1]===product)&&(!truth||String(r[2])===truth)&&(!cohort||r[3]===cohort)&&(!needle||[r[0],r[4]].some(s=>s.toLowerCase().includes(needle))))
+ index=0;load()
+}
+function load(){
+ request++;expected='';images=null;current=null;point=null;field=null;sourceGrid=null
+ $('detail').hidden=$('qadetail').hidden=!selected.length
+ if(!selected.length){say('没有符合条件的样本，请调整筛选条件。');return}
+ say('');$('detail').classList.add('dim');$('qa').replaceChildren()
+ let row=selected[index];expected=row[0]
+ $('at').textContent=format(index+1)+' / '+format(selected.length)
+ $('prev').disabled=index===0;$('next').disabled=index===selected.length-1
+ $('name').textContent=row[1]+'　'+row[4].split('/').pop()
+ $('label').className=row[2]?'bad':'';$('label').textContent=row[2]?'异常':'正常'
+ let tag=document.createElement('script');tag.src='evaluation/review/'+row[0]+'.js'
+ tag.onload=()=>tag.remove();tag.onerror=()=>{if(expected===row[0])say('无法载入样本，请将本页与原有子目录放在一起。');tag.remove()}
+ document.body.appendChild(tag)
+}
+function loadImage(path){return new Promise((ok,fail)=>{let im=new Image();im.onload=()=>ok(im);im.onerror=fail;im.src=path})}
+async function showSample(item){
+ if(item.id!==expected)return
+ const token=request
+ try{
+  let ims=await Promise.all([loadImage(item.rgb),loadImage(item.ref)])
+  if(token!==request)return
+  current=item;images=ims
+  const row=selected[index], [w,h]=item.size
+  $('memo').textContent=cohorts[row[3]]+'　·　'+w+' × '+h+' px　·　标注面积 '+(100*item.area/w/h).toFixed(4)+'%　·　'+item.id
+  $('gt').disabled=!item.gt
+  $('left').textContent=item.path
+  $('detail').classList.remove('dim')
+  qaPanel();chooseField()
+ }catch(e){say('本地样本未完整载入，请核对目录结构。')}
+}
+function qaPanel(){
+ let block=$('qa');block.replaceChildren()
+ if(!current.qa.length){block.textContent=current.omitted.includes('no_mmad')?'该图没有对应的 MMAD 问答。':'此图异常判断与 VisA 标注冲突，已从问答中隔离。';return}
+ for(const [type,q,opts,a] of current.qa){
+  let details=document.createElement('details'),summary=document.createElement('summary'),ul=document.createElement('ul')
+  summary.textContent=type+'　·　'+q
+  for(const k of Object.keys(opts)){let li=document.createElement('li');li.textContent=k+'. '+opts[k]+(k===a?'　✓ 标注答案':'');if(k===a)li.className='right';ul.append(li)}
+  details.append(summary,ul);block.append(details)
+ }
+}
+function chooseField(){
+ if(!current||!images)return
+ let [n,s,r,i]=current.maps[shot][$('net').value]
+ field={n,values:new Float32Array(asBuffer(s)),raw:new Float32Array(asBuffer(r)),matches:new Int16Array(asBuffer(i))}
+ $('supportName').textContent=shot?'同类正常参考图':'待检图内的匹配位置'
+ $('right').textContent=shot?current.support:'与左图同一张原图，排除选中区域周围的 5 × 5 个图块。'
+ $('explain').textContent=n+' × '+n+' 网格。'+(shot?'每个产品使用固定的一张训练集正常图。':'只从本图检索，找到的邻居也可能包含异常。')+' 白框表示当前图块，真值开启时用亮绿色标出。'
+ if(point&&$('pin').checked){chosen=Math.floor(point[1]*n)*n+Math.floor(point[0]*n);draw()}else peak()
+}
+function centerPoint(){point=[(chosen%field.n+.5)/field.n,(Math.floor(chosen/field.n)+.5)/field.n]}
+function peak(){if(!field||!current)return;chosen=field.raw.indexOf(Math.max(...field.raw));centerPoint();draw()}
+function drawImage(el,image){
+ let ctx=el.getContext('2d'),W=el.width,H=el.height,ratio=Math.min(W/image.naturalWidth,H/image.naturalHeight)
+ let w=image.naturalWidth*ratio,h=image.naturalHeight*ratio,x=(W-w)/2,y=(H-h)/2
+ ctx.fillStyle='#14282b';ctx.fillRect(0,0,W,H)
+ ctx.drawImage(image,x,y,w,h)
+ return {ctx,x,y,w,h}
+}
+function color(t){
+ let stops=[[38,48,113],[32,138,151],[236,215,100],[231,114,54],[179,38,69]]
+ let u=t*4,i=Math.min(3,Math.floor(u)),f=u-i
+ return 'rgb('+stops[i].map((v,k)=>Math.round(v*(1-f)+stops[i+1][k]*f)).join(',')+')'
+}
+function cellText(k){return '('+Math.floor(k/field.n)+', '+(k%field.n)+')'}
+function box(g,k,ink,title){
+ let n=field.n,w=g.w/n,h=g.h/n,x=g.x+(k%n)*w,y=g.y+Math.floor(k/n)*h,c=g.ctx
+ c.strokeStyle='#121f23';c.lineWidth=6;c.strokeRect(x,y,w,h)
+ c.strokeStyle=ink;c.lineWidth=3;c.strokeRect(x,y,w,h)
+ if(title){
+  c.fillStyle='#132d30';c.fillRect(x+1,y+1,w-2,h-2);c.fillStyle=ink
+  c.textAlign='center';c.textBaseline='middle';c.font='700 '+Math.max(11,Math.min(22,h-3))+'px sans-serif';c.fillText(title,x+w/2,y+h/2)
+ }
+}
+function draw(){
+ if(!current||!images||!field)return
+ const g=drawImage($('query'),images[0]),r=drawImage($('ref'),images[shot]),{ctx,x,y,w,h}=g,n=field.n
+ sourceGrid=g
+ let alpha=Number($('alpha').value)/100
+ ctx.globalAlpha=alpha
+ for(let i=0;i<field.values.length;i++){
+  let v=field.values[i]
+  ctx.fillStyle=color(v);ctx.globalAlpha=alpha*(.22+.78*v)
+  let x0=Math.round(x+i%n*w/n),y0=Math.round(y+Math.floor(i/n)*h/n)
+  ctx.fillRect(x0,y0,Math.round(x+(i%n+1)*w/n)-x0,Math.round(y+(Math.floor(i/n)+1)*h/n)-y0)
+ }
+ ctx.globalAlpha=1
+ if($('gt').checked&&current.gt){
+  const [W,H]=current.size,idx=current.gt;ctx.fillStyle='rgba(59,255,119,0.92)'
+  for(let i=0;i<idx.length;i+=2){
+   let a=idx[i],end=idx[i+1]
+   while(a<end){let len=Math.min(W-a%W,end-a);ctx.fillRect(x+a%W*w/W,y+Math.floor(a/W)*h/H,Math.max(1,len*w/W),Math.max(1,h/H));a+=len}
+  }
+ }
+ box(g,chosen,'white')
+ let hits=Array.from(field.matches.slice(chosen*3,chosen*3+3))
+ hits.forEach((k,i)=>box(r,k,['#ffe383','#7cebe9','#ffffff'][i],String(i+1)))
+ $('cell').textContent=cellText(chosen);$('heat').textContent=field.values[chosen].toFixed(5);$('dist').textContent=field.raw[chosen].toFixed(5)
+ $('matches').textContent=hits.map(cellText).join('　')
+}
+$('query').onclick=e=>{
+ if(!sourceGrid||!current)return
+ let bounds=e.currentTarget.getBoundingClientRect(),g=sourceGrid,n=field.n
+ let u=((e.clientX-bounds.left)/bounds.width*1000-g.x)/g.w,v=((e.clientY-bounds.top)/bounds.height*750-g.y)/g.h
+ if(u>=0&&v>=0&&u<1&&v<1){point=[u,v];chosen=Math.floor(v*n)*n+Math.floor(u*n);draw()}
+}
+function flip(d){if(index+d>=0&&index+d<selected.length){index+=d;load()}}
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||['INPUT','SELECT','TEXTAREA','SUMMARY'].includes(e.target.tagName))return
+ if(e.target.id==='query'&&current&&/^Arrow/.test(e.key)){
+  e.preventDefault();let n=field.n,i=chosen%n,j=Math.floor(chosen/n)
+  if(e.key==='ArrowLeft'&&i>0)chosen--
+  if(e.key==='ArrowRight'&&i+1<n)chosen++
+  if(e.key==='ArrowUp'&&j>0)chosen-=n
+  if(e.key==='ArrowDown'&&j+1<n)chosen+=n
+  centerPoint();draw()
+ }else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();flip(e.key==='ArrowRight'?1:-1)}
+})
+$('zero').onclick=()=>setShot(0);$('one').onclick=()=>setShot(1)
+$('prev').onclick=()=>flip(-1);$('next').onclick=()=>flip(1);$('net').onchange=chooseField
+$('gt').onchange=draw;$('alpha').oninput=draw;$('peak').onclick=peak
+for(let key of ['product','cohort','truth'])$(key).onchange=filter
+$('search').oninput=filter
+$('clear').onclick=()=>{for(let k of ['product','cohort','truth','search'])$(k).value='';filter()}
+filter()
+</script></main></body></html>

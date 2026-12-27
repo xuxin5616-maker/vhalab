@@ -59,7 +59,8 @@ def evaluate(rows):
         for a,b in [("joint","rgb"),("joint","shift"),("raw","rgb"),("contrast","raw"),
                     ("contrast","rgb"),("contrast","contrast_shift"),("contrast","toward"),
                     ("rank","raw"),("rank","rank_shift"),("contrast_rank","contrast"),
-                    ("contrast_rank","contrast_rank_shift")]:
+                    ("contrast_rank","contrast_rank_shift"),("match","rgb"),("match","wrong"),
+                    ("match","shift"),("match","opposite"),("match","visual")]:
             if a in group and b in group:
                 results.append(dict(task=task,shots=shots,method=a,baseline=b,**contrast(group[a],group[b])))
     if not results:

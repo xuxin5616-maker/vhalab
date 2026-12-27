@@ -74,3 +74,16 @@
 !a_results.py
 !local_annotations.py
 !a_local_maps.py
+!check_matches.py
+!fresh_export.py
+!fresh_load.py
+!fresh_metrics.py
+!fresh_gallery.py
+!fresh_review.html
+!match_alignment.py
+!matched_qa.py
+!score_matches.py
+!paired_answers.py
+!cross_domain.py
+!a_transfer.py
+!a_summary.py

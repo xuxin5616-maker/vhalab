@@ -164,7 +164,7 @@ def evaluate(args, variants=None):
         audit = args.index.parent/"audit.json"
         if audit.is_file() and json.loads(audit.read_text(encoding="utf-8"))["annotation_sha256"] != digest(args.mmad):
             raise ValueError("Wrong MMAD version")
-        ann = json.loads(args.mmad.read_text(encoding="utf-8"))
+        ann = json.loads(args.mmad.read_text(encoding="utf-8-sig"))
     if args.output.exists():
         raise FileExistsError("New output folder required")
     start = perf_counter()
