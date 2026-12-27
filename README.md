@@ -1,0 +1,17 @@
+# Visual heatmap alignment research runner
+
+Code for a controlled test of local evidence in frozen Qwen3.5 vision and language models. The small reliability network is trained on labeled source data. The base model is frozen. The 0-shot and 1-shot counts refer to normal reference images from the target product.
+
+## Running
+
+- Clone this directory under an assigned workspace's `code` folder. Supply the local checkpoint at `data/checkpoints/qwen/Qwen3.5-9B` in that workspace. Use a compatible Python environment. See `requirements-qa.txt` for the reference package versions.
+- Run `python -B check_all.py` for offline unit tests. No weights are needed for those tests.
+- On Linux, open the repository folder or `experiment.code-workspace` and choose the appropriate Python interpreter. The IDE profiles require the existing `qwen38-gpu` or `triad` environments and use the internal debugger. Select a free device. Check the example deadline before use. There is no automatic launch or installation.
+- The CUDA inspection profile checks the local model and runtime. The offline profile reads `data/datasets/MVTec-AD`. It trains on four source products and evaluates on eleven disjoint products with a fixed RGB and gradient texture detector. The VisA profile additionally downloads public assets into `data/vision_alignment` and runs the VisA and MMAD protocol with two feature extractors.
+- The command-line entry is `server_run.py`. Use `--help` for paths and `--dry-run` to review all stages. A separate `--local-mvtec` path selects the offline protocol. Results and logs are kept in a fresh run directory.
+
+## Reading results
+
+Compare fixed-score reranking against the input map and its spatial negative control in `budget/report.json`. Inspect question accuracy separately from image score AUROC. Experiments with only a projected readout do not measure the language model.
+
+No private logs, user data, images, predictions or model weights are included. Respect the terms for [MVTec AD](https://www.mvtec.com/research-teaching/datasets/mvtec-ad), [VisA](https://github.com/amazon-science/spot-diff), [MMAD](https://github.com/jam-cc/MMAD), [Qwen](https://huggingface.co/Qwen/Qwen3.5-9B), [DINOv2](https://huggingface.co/facebook/dinov2-small) and [ResNet-18](https://huggingface.co/timm/resnet18.a1_in1k). The nonparametric controls draw inspiration from [AnomalyDINO](https://github.com/dammsi/AnomalyDINO).

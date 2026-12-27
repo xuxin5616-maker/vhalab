@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>VisA · 原图与异常证据</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f6;color:#172535;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1280px;margin:auto;padding:22px 28px}h1{letter-spacing:-.03em;margin:0;font-weight:680;font-size:26px}
+h2{font-size:19px;margin:20px 0 4px}header,nav,.cap,.scale,.topline{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.cap,.topline{justify-content:space-between}p{margin:8px 0}small,.muted,footer{color:#475d70}
+button,select{font:inherit;background:white;color:#143655;border:1px solid #99a9b9;padding:6px 12px;border-radius:6px}
+button{cursor:pointer}button:hover{background:#e2eff8}button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #b6530b}
+nav{padding:12px 0;border-block:1px solid #ccd5dd;margin:14px 0;gap:8px}.push{margin-left:auto}
+article{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-block:12px}
+figure{margin:0;border:1px solid #d7dfe5;background:white;border-radius:8px;padding:10px}
+.cap{padding:0 2px 8px;gap:6px;font-size:14px}.cap b{font-weight:640}.cap span{color:#445c70}
+canvas,img{display:block;width:100%;height:auto;background:#0e1922}canvas{image-rendering:pixelated}
+#r{object-fit:contain;background:#e9edef}.scale{font-size:13px;gap:6px}.bar{height:12px;width:156px;background:linear-gradient(90deg,#440154,#3b528b,#21918c,#5ec962,#fde725)}
+body.gray .bar{background:linear-gradient(90deg,#000,#fff);border:1px solid #687986}
+table{border-collapse:collapse;width:100%;text-align:right;background:white}th,td{border-bottom:1px solid #dbe4e9;padding:7px 10px}
+th:first-child,td:first-child{text-align:left}summary{cursor:pointer;padding:7px 0}
+footer{font-size:13px;margin-top:18px}a{color:#14598d}#status{font-weight:600;font-size:16px}#coord{font-size:14px}
+@media(max-width:800px){main{padding:14px}article{grid-template-columns:1fr}nav{gap:6px}h1{font-size:21px}.push{margin:0}th,td{font-size:13px;padding:6px}}
+@media print{nav,button,select{display:none}figure{break-inside:avoid}body{background:white}main{padding:0}article{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+<main>
+<header><h1>VisA · 原图与异常证据</h1><span id="count" class="muted"></span></header>
+<p class="muted">一张查询图与同类的固定正常参考图。所有分数图使用相同的颜色刻度。分数越高，该处越可疑。</p>
+<nav aria-label="选择查询图">
+<label>产品 <select id="product"><option value="">全部</option></select></label>
+<label>真值 <select id="label"><option value="">全部</option><option value="1">异常</option><option value="0">正常</option></select></label>
+<select id="sample" aria-label="查询图"></select>
+<button id="prev" class="push">← 上一张</button><button id="next">下一张 →</button><button id="gray" aria-pressed="false">灰度</button>
+</nav>
+<div class="topline"><span id="status" aria-live="polite"></span><div class="scale">低 0 <span class="bar"></span> 1 高</div></div>
+<article id="originals">
+<figure><figcaption class="cap"><b>待测原图</b><a target="_blank" rel="noopener" id="full">查看原始尺寸</a></figcaption><img id="q" alt="待测产品原图"></figure>
+<figure><figcaption class="cap"><b>正常参考图</b><span>仅供 1-shot</span></figcaption><img id="r" alt="同类正常参考图"></figure>
+<figure><figcaption class="cap"><b>缺陷真值</b><span id="area"></span></figcaption><canvas id="mask" role="img" aria-label="白色为真实缺陷，黑色为正常"></canvas></figure>
+</article>
+<div id="panels"></div>
+<p id="coord" class="muted">点击任一分数图，比较同一位置的分数。</p>
+<details><summary>查看分数表</summary><table><thead><tr><th>专家与条件</th><th>网格</th><th>最高 1% 均值</th><th>峰值</th><th>所选位置</th></tr></thead><tbody id="grid"></tbody></table></details>
+<section id="responses" hidden><h2>模型的首个答案 token</h2>
+<p>使用 Triad v0 产品名模板和 DINO 分支。1-shot 使用同一张正常参考图。正差值偏向有缺陷。选项内胜出不代表模型一定会自由输出该字母。</p>
+<table><thead><tr><th>输入与方法</th><th>Yes − No</th><th>选项内判断</th><th>首 token 合法</th><th>选项内判对</th></tr></thead><tbody id="qa"></tbody></table></section>
+<footer>
+<p>原图保留完整内容。白色真值来自非零像素。分数图按原图比例显示，以最近邻放大。颜色按 8 位量化，误差最多 0.002，点击读数另保留三位小数。表中均值和峰值使用原始浮点数。</p>
+<p>每个专家及参考条件按独立的源域正常分位数变换。分数没有校准成概率。组内方法使用同类其他无标签查询图，单图在线推理时不可用。定位题不会进入异常判断上下文。</p>
+<p>本地研究用 · Amazon VisA，CC BY 4.0 · MMAD 按原项目条款使用 · 见同目录 README.md 与 counts.json。原图、标签、分数及全部试验数据可在相邻文件中核对。</p>
+</footer>
+<noscript>请在浏览器中启用本地页面脚本，或直接查看同目录的 README.md、inputs.jsonl 与 evaluation 文件。</noscript>
+</main>
+<script id="records" type="application/json"><!--DATA--></script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id), data=JSON.parse(el('records').textContent)
+const modes=[['zero','单图 0-shot'],['one','固定 1-shot'],['group','同类无标签组']]
+const nets=[['dino','DINOv2-S/14'],['rn18','ResNet-18']]
+const titles={rgb:'无热图',raw:'原始热图',joint:'联合门控',shift:'错位对照',visual:'视觉方向',global:'全局方向',random:'随机方向'}
+const names={}, palette=[[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]]
+let filter=[], current, gray=false, decoded={}, point=null
+function add(tag,parent,text,cls){const v=document.createElement(tag);if(text!==undefined)v.textContent=text;if(cls)v.className=cls;parent.append(v);return v}
+function option(target,text,value){const o=add('option',target,text);o.value=value}
+function tdrow(target,values){const tr=add('tr',target);values.forEach(v=>add('td',tr,v))}
+for(const p of Array.from(new Set(data.map(r=>r.product))).sort())option(el('product'),p,p)
+function panels(net,name,columns){
+ const a=add('article',el('panels'))
+ for(const [mode,label] of columns){
+  const k=net+'_'+mode;names[k]=name+' · '+label
+  const fig=add('figure',a),cap=add('figcaption',fig,undefined,'cap')
+  add('b',cap,names[k]);add('span',cap).id=k+'_value'
+  const c=add('canvas',fig);c.id=k;c.setAttribute('role','img');c.setAttribute('aria-label',names[k]+' 连续热图')
+  c.onclick=e=>{point=[e.offsetX/c.clientWidth,e.offsetY/c.clientHeight];table()}
+ }
+}
+for(const [net,name] of nets)panels(net,name,modes)
+if(data[0].fields.zero_prior){
+ add('h2',el('panels'),'在 Qwen 合并前的视觉网格上比较')
+ add('p',el('panels'),'以下三列使用同一张 DINO 热图。先验为截断后的专家分数，联合门控可改变报警总数，重排只调整分数所在的位置。三列均在逆 logit 变换后显示，表示写入前的局部分数。')
+ for(const [k,label] of modes.slice(0,2))panels(k,label,[['prior','先验'],['joint','联合门控'],['rank','固定分数重排']])
+}
+function table(){
+ const g=el('grid');g.replaceChildren()
+ let list=[]
+ for(const [k,title] of Object.entries(names)){
+  const f=current.fields[k];let val='—'
+  if(point){const x=Math.min(f.w-1,Math.floor(point[0]*f.w)),y=Math.min(f.h-1,Math.floor(point[1]*f.h));val=(decoded[k][y*f.w+x]/255).toFixed(3);list.push(val)}
+  tdrow(g,[title,f.h+'×'+f.w,f.top.toFixed(4),f.peak.toFixed(4),val])
+ }
+ el('coord').textContent=point?'相对位置 ('+point.map(v=>v.toFixed(3)).join(', ')+') · 按上图顺序 '+list.join('  /  '):'点击任一分数图，比较同一位置的分数。'
+}
+function paint(){
+ const r=current,ratio=r.wh[0]+' / '+r.wh[1]
+ el('q').src=el('full').href=r.image;el('r').src=r.ref
+ el('q').style.aspectRatio=el('r').style.aspectRatio=ratio
+ el('q').alt=r.name+' 原图';el('status').textContent=r.name+'　'+(r.gt?'异常':'正常')+'　'+r.wh.join(' × ')
+ el('area').textContent='面积 '+(r.area*100).toFixed(4)+'%'
+ const c=el('mask');c.width=r.wh[0];c.height=r.wh[1]
+ const ctx=c.getContext('2d'),mask=ctx.createImageData(...r.wh)
+ for(let i=3;i<mask.data.length;i+=4)mask.data[i]=255
+ for(let i=0;i<r.runs.length;i+=2)mask.data.fill(255,r.runs[i]*4,r.runs[i+1]*4)
+ ctx.putImageData(mask,0,0)
+ for(const k of Object.keys(names)){
+  const f=r.fields[k], p=el(k);p.width=f.w;p.height=f.h;p.style.aspectRatio=ratio
+  const cx=p.getContext('2d'),a=cx.createImageData(f.w,f.h),raw=Uint8Array.from(atob(f.pixels),ch=>ch.charCodeAt(0));decoded[k]=raw
+  raw.forEach((v,i)=>{const t=v/255*4,j=Math.min(3,Math.floor(t)),frac=t-j;for(let d=0;d<3;d++)a.data[4*i+d]=gray?v:palette[j][d]*(1-frac)+palette[j+1][d]*frac;a.data[4*i+3]=255})
+  cx.putImageData(a,0,0);el(k+'_value').textContent='高分均值 '+f.top.toFixed(3)
+ }
+ el('responses').hidden=!r.answers.length;el('qa').replaceChildren()
+ for(const a of r.answers)tdrow(el('qa'),[a.shots+'-shot · '+(titles[a.method]||a.method),a.margin.toFixed(3),a.choice==='A'?'异常':'正常',a.valid?'是':'否',a.correct?'是':'否'])
+ el('count').textContent=(filter.indexOf(r)+1)+' / '+filter.length+' 张 · 总计 '+data.length+' 张'
+ table()
+}
+function choose(i){point=null;current=filter[(i+filter.length)%filter.length];el('sample').value=current.id;paint()}
+function rebuild(){
+ filter=data.filter(r=>(!el('product').value||el('product').value===r.product)&&(!el('label').value||String(r.gt)===el('label').value))
+ el('sample').replaceChildren();filter.forEach(r=>option(el('sample'),r.name.split('/').slice(1).join('/'),r.id))
+ choose(0)
+}
+el('next').onclick=()=>choose(filter.indexOf(current)+1);el('prev').onclick=()=>choose(filter.indexOf(current)-1)
+el('product').onchange=el('label').onchange=rebuild;el('sample').onchange=()=>choose(el('sample').selectedIndex)
+el('gray').onclick=()=>{gray=!gray;document.body.classList.toggle('gray',gray);el('gray').setAttribute('aria-pressed',String(gray));paint()}
+document.addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(e.key==='ArrowRight')el('next').click();if(e.key==='ArrowLeft')el('prev').click()})
+rebuild()
+</script>
+</html>

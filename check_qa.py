@@ -1,0 +1,92 @@
+"""No-weights tests for shot prompts, option order, invalid letters, and paired metrics."""
+from types import SimpleNamespace
+import torch
+
+from qwen_eval import answerable, questions, select, variation_scores
+from qa_metrics import aggregate
+from qwen_language import triad
+from option_control import contrast, correct_logp
+from order_control import compare as compare_order
+from shot_factors import compare as compare_factors
+
+
+def interventions():
+    class Fake:
+        letters = {"A":0,"B":1}
+        def forward(self,ctx,x):
+            return x
+        def forward_variants(self,ctx,inputs):
+            return torch.stack(inputs)
+        def score(self,logits,options):
+            return options[logits.argmax().item()]
+
+    ctx = SimpleNamespace(embeddings=torch.zeros(1))
+    proposals = {"rgb":None,"joint":torch.tensor([3.,0.]),"shift":torch.tensor([0.,1.])}
+    details = {}
+    assert variation_scores(Fake(),ctx,proposals,"AB",2,details)=={"joint":"A","shift":"B"}
+    assert details["batch_equal_choices"] and details["batch_relative_error"]==0
+    broken = Fake()
+    broken.forward_variants = lambda context,inputs:torch.stack(inputs[::-1])
+    try:
+        variation_scores(broken,ctx,proposals,"AB",2,{})
+    except ValueError as exc:
+        assert "differs" in str(exc)
+    else:
+        raise AssertionError("Mismatched batch escaped the replay check")
+    simple,reverse = [],[]
+    for y in (0,1):
+        for shots in (0,1):
+            for method in ("rgb","joint","shift"):
+                record = dict(id=str(y),task="v0",product="a",gt=y,image_grid=[1,8,8],method=method,
+                              yes="A",shots=shots,top1="A",choice="A",margin=3+y,correct=bool(y),
+                              logits={"A":3+y,"B":0},target="A" if y else "B")
+                simple.append(record)
+                reverse.append(dict(record,task="reverse",yes="B",margin=-4+y,correct=not y,
+                                    target="B" if y else "A"))
+    order = compare_order(simple,reverse)
+    assert len(order)==6 and all(r["macro"]["same_letter"]==1 for r in order)
+    assert all(r["macro"]["sym_accuracy"]==1 and r["macro"]["sym_auc"]==1 for r in order)
+    factorial = compare_factors(simple,simple,simple)
+    assert factorial["n"]==2 and factorial["methods"]["joint"]["effects"]["add_expert_given_V1"]["mean"]==0
+    a = dict(simple[0],logits={"A":1.,"B":2.},correct=True)
+    b = dict(a,logits={"A":1001.,"B":1002.})
+    assert abs(correct_logp(a)-correct_logp(b))<1e-8
+    assert contrast({1:a},{1:simple[0]})["corrected"]==1
+
+
+def check():
+    row = dict(id="abc",product="pcb1",gt=1)
+    annotation = {"Question":"Any defect?", "type":"Anomaly Detection",
+                  "Options":{"A":"Unknown.", "B":"Yes.", "C":"No.", "D":"Maybe."},"Answer":"B"}
+    item = answerable(annotation,0)
+    assert item[1:]==("ABCD","B",("B","C"))
+    assert "second image" not in item[0]
+    assert "second image" in answerable(annotation,1)[0]
+    annotation["Answer"]="C"
+    assert item[0] == answerable(annotation,0)[0]
+    ann = {"abc":{"conversation":[annotation,dict(annotation,type="Defect Description")]}}
+    selected = list(questions(row,1,["mmad-desc","mmad-cls"],ann))
+    assert len(selected)==1 and selected[0][:2]==("mmad/Defect Description",1)
+    logits = list(questions(row,0,["v0","reverse"],{}))
+    assert logits[0][4:] == ("A",("A","B")) and logits[1][4:] == ("B",("B","A"))
+    assert "second image" in triad("bottle",1) and "first image" in triad("bottle",1)
+    assert "glass bottle" in triad("bottle",0) and "marble tile" in triad("tile",0)
+    assert select([dict(gt=x) for x in [0,0,1,1]],1) == [0,2]
+    records = []
+    for method in ("rgb","joint"):
+        for i in (0,1):
+            pred = "B" if i==0 and method=="joint" else "A"
+            records.append(dict(id=str(i),qi=-1,method=method,shots=0,task="v0",product="test",gt=i,
+                                correct=pred==("A" if i else "B"),choice=pred,target="A" if i else "B",
+                                option_mass=.7,top1=pred if i else None,yes="A",no="B",margin=2*i-1))
+    res = {r["method"]:r for r in aggregate(records)}
+    assert res["rgb"]["macro"]["choice_accuracy"] == .5
+    assert res["joint"]["corrected"]==1 and res["joint"]["harmed"]==0
+    assert res["joint"]["macro"]["auc"]==1 and res["joint"]["macro"]["first_accuracy"]==.5
+    assert res["joint"]["macro"]["first_valid"]==.5 and res["joint"]["macro"]["choice_accuracy"]==1
+    print("OK: independent prompts, order, support, invalid tokens, paired metrics")
+
+
+if __name__=="__main__":
+    check()
+    interventions()

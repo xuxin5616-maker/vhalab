@@ -1,0 +1,99 @@
+{
+  "folders": [
+    {
+      "path": "."
+    }
+  ],
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "Check CUDA and package versions",
+        "type": "debugpy",
+        "request": "launch",
+        "program": "${workspaceFolder}/ide_run.py",
+        "console": "internalConsole",
+        "redirectOutput": true,
+        "justMyCode": true,
+        "subProcess": false,
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "PYTHONNOUSERSITE": "1"
+        },
+        "args": [
+          "--mode",
+          "inspect",
+          "--gpu",
+          "${input:gpu}",
+          "--until",
+          "2026-12-28T08:00:00+08:00"
+        ]
+      },
+      {
+        "name": "Train on local MVTec and test on 11 held-out products",
+        "type": "debugpy",
+        "request": "launch",
+        "program": "${workspaceFolder}/ide_run.py",
+        "console": "internalConsole",
+        "redirectOutput": true,
+        "justMyCode": true,
+        "subProcess": false,
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "PYTHONNOUSERSITE": "1"
+        },
+        "args": [
+          "--mode",
+          "offline",
+          "--gpu",
+          "${input:gpu}",
+          "--until",
+          "2026-12-28T08:00:00+08:00"
+        ]
+      },
+      {
+        "name": "Run VisA and MMAD with public downloads",
+        "type": "debugpy",
+        "request": "launch",
+        "program": "${workspaceFolder}/ide_run.py",
+        "console": "internalConsole",
+        "redirectOutput": true,
+        "justMyCode": true,
+        "subProcess": false,
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PYTHONDONTWRITEBYTECODE": "1",
+          "PYTHONNOUSERSITE": "1"
+        },
+        "args": [
+          "--mode",
+          "visa",
+          "--gpu",
+          "${input:gpu}",
+          "--until",
+          "2026-12-28T08:00:00+08:00"
+        ]
+      }
+    ],
+    "inputs": [
+      {
+        "type": "pickString",
+        "id": "gpu",
+        "description": "Select an available physical GPU",
+        "options": [
+          "2",
+          "3",
+          "0",
+          "1",
+          "4",
+          "5",
+          "6",
+          "7"
+        ],
+        "default": "2"
+      }
+    ]
+  }
+}

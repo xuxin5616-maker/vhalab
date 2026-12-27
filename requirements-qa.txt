@@ -1,0 +1,8 @@
+# Keep the existing device-compatible PyTorch installation. The CPU reference
+# uses PyTorch 2.5.1 / torchvision 0.20.1. On CUDA select the matching pair.
+-r requirements.txt
+torchvision>=0.20
+transformers==5.8.0
+accelerate>=1.12
+tokenizers>=0.22,<=0.23
+matplotlib>=3.8
