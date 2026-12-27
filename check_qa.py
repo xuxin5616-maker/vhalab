@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 import torch
 
+from conflict_eval import analyze
 from qwen_eval import answerable, check_deadline, questions, select, variation_scores
 from qa_metrics import aggregate
 from qwen_language import triad,Qwen
@@ -131,6 +132,16 @@ def check():
 
 
 if __name__=="__main__":
+    idx = list(range(8))
+    labels = dict(enumerate([0]*4+[1]*4))
+    base = {i:labels[i]^int(i%4>=2) for i in idx}
+    expert = {i:labels[i]^(i%2) for i in idx}
+    product = {i:"test" for i in idx}
+    r = analyze(idx,labels,base,expert,expert,expert,product)
+    assert all(v["n"]==2 for v in r["by_group"].values()) and r["accuracy"]==r["macro_auc"]==.5
+    assert r["sole_expert_rescues"]==r["sole_rgb_errors"]==2
+    r = analyze(idx,labels,base,expert,labels,labels,product)
+    assert r["corrected"]==4 and r["harmed"]==0 and r["accuracy"]==r["macro_auc"]==1.
     check_deadline(None)
     check_deadline("2099-02-24T00:30:00+00:00")
     for cutoff,kind in [("2020-01-01T08:00:00+08:00",TimeoutError),("2020-01-01T00:00:00",ValueError)]:

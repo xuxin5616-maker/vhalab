@@ -132,3 +132,4 @@
 !channel_bridge.py
 !native_review.py
 !writer_probe.py
+!conflict_eval.py
