@@ -72,6 +72,8 @@ def win(value,rows):
 
 def measure(bank,chosen,truth,mode):
     fields = ["aligned","wrong","cosine","spread"]+(["coordinate"] if mode=="one" else [])
+    if mode+".local.attend" in bank:
+        fields += ["attend","decoy"]
     vals = {k:bank[mode+".local."+k][chosen] for k in fields}
     prior = bank[mode+".maps.prior"][chosen]
     if any(v.shape!=prior.shape for v in vals.values()):
@@ -98,6 +100,9 @@ def aggregate(by_product):
         result["macro"] = {k:mean(r[k] for r in rows) for k in rows[0]}
         result["paired"] = {"aligned-"+k:boot([r["aligned"]-r[k] for r in rows])
                             for k in rows[0] if k!="aligned"}
+        if "attend" in rows[0]:
+            result["paired"].update({"attend-"+k:boot([r["attend"]-r[k] for r in rows])
+                                     for k in ("teacher","aligned","decoy")})
     return result
 
 

@@ -16,6 +16,7 @@ import torch
 
 from analysis_stats import boot
 from build_visa import digest
+from budget_control import centered,reassign
 from defect_types import dominant_type,match_rows,compare_types
 from evaluate_budget import measure
 from fresh_index import load_index,local_path,write_json
@@ -44,6 +45,7 @@ def type_summary(products,blocks=(9,18,27)):
     names = [(f"{k}.residual",f"{k}.{b}") for b in ("fixed","wrong","coordinate","uniform")
              for k in blocks]
     names += [("away",b) for b in ("merged","toward","misplaced")]
+    names += [(f"{blocks[-1]}.attend",f"{blocks[-1]}.{b}") for b in ("residual","decoy","fixed","wrong")]
     totals = {k:sum(r["counts"][k] for r in products.values())
               for k in ("gallery","queries","usable","comparisons")}
     result = {"counts":totals,"per_product":products}
@@ -68,7 +70,8 @@ def localization_summary(products):
                                    for k in rows[0]}
         result[mode]["products"] = len(selected)
         result[mode]["paired_ap"] = pairs([{k:s["ap"] for k,s in v.items()} for v in selected],
-                                            [("rank","prior"),("rank","rank_shift")])
+                                            [("rank","prior"),("rank","rank_shift"),("attend","rank"),
+                                             ("attend","prior"),("attend","decoy")])
     return result
 
 
@@ -83,6 +86,63 @@ def score_types(bank,labels,a,b,purity):
                 if name.startswith(key):
                     vals = compare_types(tensor[a],tensor[b],ids,matches)
                     report[mode][name[len(key):]] = mean(vals)
+    return report
+
+
+def guidance(columns,bank,selection,mode,order=None):
+    """Rerank using the original formula and verify it reproduces earlier scores."""
+    if mode+".local.attend" not in bank:
+        return
+    slots = 1 if order is None else 4
+    for cue in ("aligned","attend","decoy"):
+        data = []
+        for row,(ix,prior) in enumerate(zip(selection,columns["prior"])):
+            d = bank[mode+".local."+cue][ix]
+            if order is not None:
+                d = d[order]
+            valid = torch.ones_like(d,dtype=torch.bool)
+            z = centered(d,valid,slots)
+            correction = .5*(z/(2*z.abs().median().clamp_min(1e-6))).tanh()
+            new = reassign(prior,prior+correction,valid,slots)
+            if cue=="aligned" and not torch.equal(columns["rank"][row],new):
+                raise ValueError("Reference reranking failed to reproduce the original")
+            if not torch.equal(new.reshape(-1,slots).sort(0).values,prior.reshape(-1,slots).sort(0).values):
+                raise AssertionError("Failed to conserve individual scores")
+            data.append(new)
+        if cue!="aligned":
+            columns[cue] = data
+
+
+def mixture(bank,selection):
+    if "zero.local.attend" not in bank:
+        return {}
+    results = {}
+    for mode in SHOTS:
+        prior = bank[mode+".maps.prior"][selection]
+        fields = {}
+        for name in ("candidates","load_fixed","load_attend","load_decoy"):
+            vals = bank[mode+".local."+name][selection].double()
+            hot = vals[prior>0]
+            fields[name] = dict(full=float(vals.mean()),positive=float(hot.mean()) if hot.numel() else None)
+        results[mode] = dict(positive=int((prior>0).sum()),total=prior.numel(),mean=fields)
+    return results
+
+
+def mix_summary(groups):
+    usable = {p:r for p,r in groups.items() if r}
+    if not usable:
+        return {}
+    report = {"products":usable}
+    for mode in SHOTS:
+        rows = [r[mode] for r in usable.values()]
+        fields = {}
+        for name in rows[0]["mean"]:
+            fields[name] = {}
+            for subset in ("full","positive"):
+                data = [r["mean"][name][subset] for r in rows if r["mean"][name][subset] is not None]
+                fields[name][subset] = dict(products=len(data),mean=mean(data) if data else None)
+        report[mode] = dict(total=sum(r["total"] for r in rows),
+                            positive=sum(r["positive"] for r in rows),macro=fields)
     return report
 
 
@@ -101,6 +161,7 @@ def score_maps(bank,coverage,labels,selection):
             raise ValueError("Wrong map controls")
         # safetensors stores keys in implementation-defined order.
         columns = {k:columns[k] for k in ("prior","rank","rank_shift")}
+        guidance(columns,bank,selection,mode,token_order())
         result[mode] = measure(columns,list(truth.unbind(0)),labels[selection].tolist())
     return result
 
@@ -126,7 +187,7 @@ def analyze(root,features,truth_dir,output):
     report = {"inputs":status,"truth_source":digest(root/"evaluation"/"labels.jsonl"),
               "gallery":"pilot","query":"remaining","code":digest(Path(__file__))}
     types = {"0.9":{},"1.0":{}}
-    localization = {}
+    localization,loads = {},{}
     for product,ids in sorted(groups.items()):
         selected = [labels[key] for key in ids]
         a = [j for j,r in enumerate(selected) if r["cohort"]=="pilot"]
@@ -140,6 +201,7 @@ def analyze(root,features,truth_dir,output):
         if not torch.equal(truth["labels"],y) or not torch.equal(truth["coverage"].flatten(1).amax(1)>0,y):
             raise ValueError("Label mismatch")
         localization[product] = score_maps(bank,truth["coverage"],y,b)
+        loads[product] = mixture(bank,b)
         labels_here = []
         for row in selected:
             if not row["mask"] or row["cohort"]=="replication":
@@ -151,6 +213,7 @@ def analyze(root,features,truth_dir,output):
             values[product] = score_types(bank,labels_here,a,b,float(k))
         print(product,len(b),types["0.9"][product]["counts"],flush=True)
     report["localization"] = localization_summary(localization)
+    report["mixing"] = mix_summary(loads)
     report["retrieval"] = {key:type_summary(values) for key,values in types.items()}
     write_json(output,report)
     for mode in SHOTS:

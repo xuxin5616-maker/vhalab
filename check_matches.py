@@ -79,6 +79,22 @@ def test():
     for key,v in summarize_view(q,r,raw,idx,levels,Project())[0].items():
         torch.testing.assert_close(v,maps[key],atol=0,rtol=0)
     _,zero = summarize_view(q,None,raw,idx,levels,Project())
+    class Sparse(Project):
+        project_groups = staticmethod(Project.project)
+    f = Project.project(q[-1,order][None])[0]
+    checks = []
+    for ref,expected in ((r,one),(None,zero)):
+        _,reused = summarize_view(q,ref,raw,idx,levels,Sparse(),fixed=f,verify=checks)
+        for k,v in expected.items():
+            torch.testing.assert_close(v,reused[k])
+    assert len(checks)==2 and all(c["max_abs_normalized"]==0 for c in checks)
+    from match_alignment import sparse_groups
+    z = torch.zeros_like(q[-1])
+    restored = sparse_groups(Sparse(),f,q[-1],z,z,order)
+    assert torch.equal(restored,f[None].expand(4,-1,-1))
+    z[order[5],1] = .3
+    restored = sparse_groups(Sparse(),f,q[-1],z,z,order)
+    assert torch.equal(restored[1],Project.project((q[-1]+z)[order][None])[0])
     assert "27.coordinate" in one and "27.coordinate" not in zero
     assert not torch.equal(one["27.residual"],zero["27.residual"])
     for key in ("position","27.fixed","27.uniform","merged"):

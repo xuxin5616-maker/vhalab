@@ -15,7 +15,7 @@ from fresh_index import load_index,local_path,write_json
 from fresh_scores import SHOTS
 from match_onevision import BLOCKS,EXTENT,SIDE,N,intersections,weights,parse
 from package_pilot import records
-from score_matches import localization_summary,read_tensors,score_types,type_summary
+from score_matches import localization_summary,read_tensors,score_types,type_summary,guidance,mixture,mix_summary
 
 
 @lru_cache(maxsize=32)
@@ -52,7 +52,7 @@ def analyze(root,features,out):
     if len(labels)!=len(rows) or len(gold)!=len(rows):
         raise ValueError("Mismatched IDs")
     types = {"0.9":{},"1.0":{}}
-    localization,trimmed = {},{}
+    localization,trimmed,loads = {},{},{}
     for p,ids in sorted(groups.items()):
         selected = [labels[k] for k in ids]
         a = [j for j,r in enumerate(selected) if r["cohort"]=="pilot"]
@@ -80,14 +80,16 @@ def analyze(root,features,out):
         if torch.cat(truth).ge(.01).any():
             for mode in SHOTS:
                 scores = {k:list(bank[mode+".maps."+k][b].unbind(0)) for k in ("prior","rank","rank_shift")}
+                guidance(scores,bank,b,mode)
                 result[mode] = measure(scores,truth,y,slots=1)
         localization[p] = result
+        loads[p] = mixture(bank,b)
         for k,table in types.items():
             table[p] = score_types(bank,cls,a,b,float(k))
         print(p,len(b),types["0.9"][p]["counts"],flush=True)
     report = dict(inputs=status,truth_source=digest(file),code=digest(Path(__file__)),gallery="pilot",
                   query="remaining",visible_strip=trimmed,grid=[SIDE,SIDE],
-                  localization=localization_summary(localization),
+                  localization=localization_summary(localization),mixing=mix_summary(loads),
                   retrieval={k:type_summary(v,BLOCKS) for k,v in types.items()})
     write_json(out,report)
     print(report["localization"]["one"]["paired_ap"],flush=True)

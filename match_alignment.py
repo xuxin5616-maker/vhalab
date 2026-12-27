@@ -104,7 +104,29 @@ def rank_maps(prior,d,order):
     return values
 
 
-def project_edits(projector,q_last,delta,prior,weights,order):
+def sparse_groups(projector,fixed,query,step,misplaced,order):
+    """Unmodified merge groups can reuse their original projection.
+
+    There is no token mixing between complete 2x2 groups in this connector.
+    A change to one slot requires recomputing all four slots together.
+    """
+    width = query.shape[1]
+    if (fixed.ndim!=2 or len(fixed)*4!=len(query) or step.shape!=query.shape
+            or misplaced.shape!=query.shape or len(order)!=len(query)):
+        raise ValueError("Inconsistent frozen or edited merge groups")
+    z = fixed[None].expand(4,-1,-1).clone()
+    touched = (step.ne(0).any(1)|misplaced.ne(0).any(1))[order].view(-1,4).any(1)
+    if touched.any():
+        take = order.reshape(-1,4)[touched].reshape(-1)
+        q,d,m = query[take],step[take],misplaced[take]
+        edits = torch.stack((q+d,q-d,q+m))
+        if edits.shape[-1]!=width:
+            raise ValueError("Channel width mismatch")
+        z[1:,touched] = projector.project_groups(edits)
+    return z
+
+
+def project_edits(projector,q_last,delta,prior,weights,order,fixed=None,verify=None):
     """Read the actual frozen 2x2 connector after equal-budget interventions."""
     strength = (prior.clamp(-4,4)*.5).tanh().clamp_min(0)
     step = contrast_step(q_last,delta,strength,.05)
@@ -112,8 +134,20 @@ def project_edits(projector,q_last,delta,prior,weights,order):
     # the tangent of its own query position, preserving local update magnitude.
     wrong = normalized(q_last)-shift(normalized(q_last)-delta)
     misplaced = contrast_step(q_last,wrong,strength,.05)
-    x = torch.stack([q_last,q_last+step,q_last-step,q_last+misplaced])[:,order]
-    merged = projector.project(x)
+    if fixed is None:
+        x = torch.stack([q_last,q_last+step,q_last-step,q_last+misplaced])[:,order]
+        merged = projector.project(x)
+    else:
+        merged = sparse_groups(projector,fixed,q_last,step,misplaced,order)
+        if verify is not None:
+            x = torch.stack([q_last,q_last+step,q_last-step,q_last+misplaced])[:,order]
+            dense = projector.project(x)
+            rel = (dense-merged).norm()/dense.norm().clamp_min(1e-9)
+            gap = (standardize(dense)-standardize(merged)).abs().max()
+            if not (rel<2e-5 and gap<5e-4):
+                raise ValueError("Dense and local replay disagree")
+            verify.append(dict(relative_l2=float(rel),max_abs_normalized=float(gap),
+                               active=int((strength>0).sum())))
     weights = weights[order].reshape(-1,4).sum(1)
     y = (weights @ standardize(merged)).contiguous()
     return dict(zip(("merged","away","toward","misplaced"),y.unbind(0)))
@@ -135,7 +169,7 @@ def local_cues(q,aligned,wrong,reference=None):
     return result
 
 
-def summarize_view(query,ref,raw,links,levels,projector=None,local=None):
+def summarize_view(query,ref,raw,links,levels,projector=None,local=None,fixed=None,verify=None,attention=None):
     """Raw Qwen states have shape [3,576,1152] in raster order here."""
     n = SIDE**2
     if (query.ndim!=3 or query.shape[:2]!=(len(BLOCKS),n) or (ref is not None and query.shape!=ref.shape)
@@ -161,8 +195,14 @@ def summarize_view(query,ref,raw,links,levels,projector=None,local=None):
         reps[name+"wrong"] = w@(u-shift(v))
         if ref is not None:
             reps[name+"coordinate"] = w@(u-s)
+    if attention is not None:
+        if local is None:
+            raise ValueError("Attention requires an output dictionary for diagnostics")
+        fields,reads = attention.cues(q,r,links,ref is None,w,BLOCKS[-1],local["aligned"])
+        local.update(fields)
+        reps.update(reads)
     if projector is not None:
-        reps.update(project_edits(projector,query[-1],q[-1]-corresponding[-1],logit,w,order))
+        reps.update(project_edits(projector,query[-1],q[-1]-corresponding[-1],logit,w,order,fixed,verify))
     if any(not v.isfinite().all() for v in list(maps.values())+list(reps.values())):
         raise ValueError("Non-finite output")
     return maps,reps
@@ -205,7 +245,7 @@ def validate_inputs(root,features,expert):
 
 
 @torch.inference_mode()
-def extract(root,features,model,out,expert,threads=4,limit=None):
+def extract(root,features,model,out,expert,threads=4,limit=None,sparse_merge=False,attention=False):
     if out.exists() or root.resolve() in out.resolve().parents or features.resolve() in out.resolve().parents:
         raise ValueError("Use a new experiment directory separate from data")
     if threads<1 or (limit is not None and limit<1):
@@ -213,6 +253,13 @@ def extract(root,features,model,out,expert,threads=4,limit=None):
     torch.set_num_threads(threads)
     rows,signature,info,checks = validate_inputs(root,features,expert)
     project = Tower("qwen35",model,connector_only=True) if model else None
+    if sparse_merge and project is None:
+        raise ValueError("Sparse projection requires actual merger weights")
+    restricted = None
+    if attention:
+        from correspondence import ReferenceAttention
+        restricted = ReferenceAttention(overlap(info["grid"],SIDE),overlap(SIDE,info["grid"]))
+    checks_projection = []
     weights = connector_hash(project) if project else None
     out.mkdir(exist_ok=False,parents=True)
     groups = defaultdict(list)
@@ -233,6 +280,7 @@ def extract(root,features,model,out,expert,threads=4,limit=None):
         for row in items:
             key = row["id"]
             q = read(row["image"])
+            fixed = project.project(q[-1,token_order()][None])[0] if sparse_merge else None
             ids.append(key)
             for mode in SHOTS:
                 name = map_name(expert,mode,key)
@@ -244,7 +292,8 @@ def extract(root,features,model,out,expert,threads=4,limit=None):
                     match = torch.from_numpy(data["neighbors"])
                 local = {}
                 maps,reps = summarize_view(q,ref if mode=="one" else None,raw,match,
-                                           info["quantiles"][mode],project,local)
+                                           info["quantiles"][mode],project,local,fixed,
+                                           checks_projection if count==0 else None,restricted)
                 for group,bank in (("maps",maps),("reps",reps),("local",local)):
                     for k,x in bank.items():
                         values[mode+"."+group+"."+k].append(x)
@@ -262,6 +311,8 @@ def extract(root,features,model,out,expert,threads=4,limit=None):
             break
     status = dict(queries=count,photo_index_sha256=signature,encoder=expert,source=info["sha256_manifest"],
                   feature_info=digest(features/"complete.json"),connector_fp32_sha256=weights,
+                  sparse_merge=sparse_merge,projection_checks=checks_projection,
+                  attention_sha256=digest(Path(__file__).with_name("correspondence.py")) if attention else None,
                   outputs=hashes,blocks=list(BLOCKS),code=digest(Path(__file__)),smoke=limit is not None,
                   seconds=perf_counter()-started)
     write_json(out/"complete.json",status)
@@ -275,5 +326,7 @@ if __name__=="__main__":
     cli.add_argument("--expert",choices=["dino","rn18","texture"],default="dino")
     cli.add_argument("--threads",type=int,default=4)
     cli.add_argument("--limit",type=int,help="Timing test only, automatic scoring disabled")
+    cli.add_argument("--sparse-merge",action="store_true",help="Reuse unchanged groups; check the first query densely")
+    cli.add_argument("--attention",action="store_true")
     a = cli.parse_args()
-    extract(a.root,a.features,a.model,a.output,a.expert,a.threads,a.limit)
+    extract(a.root,a.features,a.model,a.output,a.expert,a.threads,a.limit,a.sparse_merge,a.attention)

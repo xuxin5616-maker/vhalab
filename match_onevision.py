@@ -106,7 +106,7 @@ def connector(net,original,fixed,q,matched,prior,w):
     return out
 
 
-def summarize(q,normal,original,fixed,raw,links,levels,net,forward,reverse):
+def summarize(q,normal,original,fixed,raw,links,levels,net,forward,reverse,attention=None):
     r = normal if normal is not None else q
     v = neighbors(r,links,forward,reverse,normal is None)
     if raw.shape!=links.shape[:2] or levels[1]<=levels[0] or not torch.isfinite(raw).all():
@@ -131,6 +131,10 @@ def summarize(q,normal,original,fixed,raw,links,levels,net,forward,reverse):
         values[key+"wrong"] = w@(x-shift(y))
         if normal is not None:
             values[key+"coordinate"] = w@(x-z)
+    if attention is not None:
+        fields,features = attention.cues(q,r,links,normal is None,w,BLOCKS[-1],values["local.aligned"])
+        values.update({"local."+k:t for k,t in fields.items()})
+        values.update({"reps."+k:t for k,t in features.items()})
     for key,t in connector(net,original,fixed,q[-1],v[-1],prior,w).items():
         values["reps."+key] = t
     if any(not t.isfinite().all() for t in values.values()):
@@ -139,7 +143,7 @@ def summarize(q,normal,original,fixed,raw,links,levels,net,forward,reverse):
 
 
 @torch.inference_mode()
-def run(root,model,out,threads,limit=None,until=None):
+def run(root,model,out,threads,limit=None,until=None,attention=False):
     if threads<1 or (limit is not None and limit<1) or out.exists() or root.resolve() in out.resolve().parents:
         raise ValueError("Use a new output directory outside the audited dataset")
     if until is not None and (until.tzinfo is None or time()>=until.timestamp()):
@@ -160,11 +164,16 @@ def run(root,model,out,threads,limit=None,until=None):
     started = perf_counter()
     lengths = intersections(meta["grid"])
     forward,reverse = weights(lengths),weights(lengths.T)
+    restricted = None
+    if attention:
+        from correspondence import ReferenceAttention
+        restricted = ReferenceAttention(forward,reverse)
     groups = defaultdict(list)
     for row in rows:
         groups[row["product"]].append(row)
     status = dict(encoder="dino",blocks=list(BLOCKS),photo_index_sha256=index,smoke=limit is not None,
                   code=digest(Path(__file__)),source=meta["sha256_manifest"],view=SIZE,visible=EXTENT,
+                  attention_sha256=digest(Path(__file__).with_name("correspondence.py")) if attention else None,
                   tower="onevision",weights={p.name:digest(p) for p in sorted(model.glob("model*.safetensors"))},
                   outputs={})
     if not status["weights"]:
@@ -198,7 +207,7 @@ def run(root,model,out,threads,limit=None,until=None):
                 with np.load(p,allow_pickle=False) as f:
                     raw,links = torch.from_numpy(f["raw"]),torch.from_numpy(f["neighbors"])
                 values = summarize(q,normal if mode=="one" else None,example[-1],fixed,raw,links,
-                                   meta["quantiles"][mode],net,forward,reverse)
+                                   meta["quantiles"][mode],net,forward,reverse,restricted)
                 for k,v in values.items():
                     data[mode+"."+k].append(v)
             count += 1
@@ -224,5 +233,6 @@ if __name__=="__main__":
     p.add_argument("--threads",type=int,default=5)
     p.add_argument("--limit",type=int)
     p.add_argument("--until",type=datetime.fromisoformat)
+    p.add_argument("--attention",action="store_true")
     a = p.parse_args()
-    run(a.root,a.model,a.output,a.threads,a.limit,a.until)
+    run(a.root,a.model,a.output,a.threads,a.limit,a.until,a.attention)

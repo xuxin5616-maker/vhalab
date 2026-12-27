@@ -124,3 +124,7 @@
 !check_ov_eval.py
 !check_ov_decoder.py
 !a_onevision.py
+!heat_rank.py
+!check_heat_rank.py
+!correspondence.py
+!check_correspondence.py
