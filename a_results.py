@@ -14,7 +14,7 @@ def latest(owner,key):
             owner/"outputs"/"vision_alignment")
     if owner not in base.resolve().parents:
         raise ValueError("Work area only")
-    name = "q35_9b_"+key+"_"
+    name = ("llava_7b_" if key=="onevision" else "q35_9b_")+key+"_"
     return max((d for d in base.glob(name+"*") if re.fullmatch(name+r"\d{8}_\d{6}",d.name)
                 and d.is_dir() and not d.is_symlink()),default=None)
 

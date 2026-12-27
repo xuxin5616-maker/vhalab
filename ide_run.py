@@ -20,6 +20,8 @@ def run(mode,gpu,until):
         raise ValueError("Expected your work area/code/project layout")
     owner = project.parent.parent
     model = owner/"data"/"checkpoints"/"qwen"/"Qwen3.5-9B"
+    if mode=="onevision":
+        model = owner/"data"/"checkpoints"/"llava-onevision-qwen2-7b-ov"
     local = owner/"data"/"datasets"/"MVTec-AD"
     data = owner/"data"/"vision_alignment"
     rebuild = mode in {"rebuild","rebuild_local"}
@@ -44,14 +46,15 @@ def run(mode,gpu,until):
     if Path(server_run.__file__).resolve().parent!=project:
         raise RuntimeError("Unexpected module origin")
     stamp = datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d_%H%M%S")
-    out = runs/("q35_9b_"+("rebuild" if rebuild else mode)+"_"+stamp)
+    tag = "llava_7b_" if mode=="onevision" else "q35_9b_"
+    out = runs/(tag+("rebuild" if rebuild else mode)+"_"+stamp)
     use_visa = mode=="visa"
     a = Namespace(workspace=owner,model=model,data=data,output=out,device="cuda",gpu=gpu,
                   threads=4,pixels=384**2,until=until,experts_only=False,replicate=use_visa,
                   local_mvtec=local if mode=="offline" else None,batch_edits=1,stage_logs=True,
                   diagnostics=use_visa,ablations=use_visa,dry_run=False,download=use_visa,
                   check_only=mode=="inspect",rebuild=rebuild,local_only=mode=="rebuild_local",
-                  study=mode if mode in {"sigtransfer"} else None,
+                  study=mode if mode in {"sigtransfer","onevision"} else None,
                   multi=mode=="multi",paths=mode if mode in {"paths","visa_paths"} else None,
                   transfer=mode=="transfer",writer=mode if mode in {"channels","target"} else None)
     print("Mode",mode,"Output",out,flush=True)
@@ -61,7 +64,7 @@ def run(mode,gpu,until):
 if __name__=="__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--gpu",required=True,type=int)
-    parser.add_argument("--mode",required=True,choices=["inspect","offline","visa","rebuild","rebuild_local","transfer","channels","target","paths","visa_paths","multi","sigtransfer"])
+    parser.add_argument("--mode",required=True,choices=["inspect","offline","visa","rebuild","rebuild_local","transfer","channels","target","paths","visa_paths","multi","sigtransfer","onevision"])
     parser.add_argument("--until",required=True,help="ISO-8601 time with UTC offset")
     opts = parser.parse_args()
     run(opts.mode,opts.gpu,opts.until)

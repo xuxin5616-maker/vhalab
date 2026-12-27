@@ -60,6 +60,10 @@ def offline_commands(a):
 
 
 def commands(a):
+    if getattr(a,"study",None)=="onevision":
+        from ov_run import commands as onevision_commands
+        yield from onevision_commands(a)
+        return
     if getattr(a,"study",None)=="sigtransfer":
         from independent_run import commands as independent_commands
         yield from independent_commands(a)
@@ -244,7 +248,7 @@ def launch(a):
             print(shlex.join(command))
         return
     if not a.experts_only and not (a.model/"config.json").is_file():
-        raise ValueError("Missing local Qwen3.5 checkpoint")
+        raise ValueError("Missing local model checkpoint")
     a.output.mkdir(parents=True,exist_ok=False)
     cache = a.output/"runtime"
     cache.mkdir()
