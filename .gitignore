@@ -128,3 +128,6 @@
 !check_heat_rank.py
 !correspondence.py
 !check_correspondence.py
+!check_bridge.py
+!channel_bridge.py
+!native_review.py
