@@ -119,7 +119,23 @@ def project_edits(projector,q_last,delta,prior,weights,order):
     return dict(zip(("merged","away","toward","misplaced"),y.unbind(0)))
 
 
-def summarize_view(query,ref,raw,links,levels,projector=None):
+def local_cues(q,aligned,wrong,reference=None):
+    """Localized features with no truth inputs and no target-dependent scaling."""
+    if (q.shape!=aligned.shape or q.shape!=wrong.shape or q.ndim!=3 or
+            (reference is not None and reference.shape!=q.shape)):
+        raise ValueError("Incompatible layers, raster or channel counts")
+    def gap(a):
+        return 1-(q*a).sum(-1).mean(0)
+    result = dict(aligned=gap(aligned),wrong=gap(wrong),cosine=gap(F.normalize(aligned,dim=-1)),
+                  spread=1-aligned.norm(dim=-1).mean(0))
+    if reference is not None:
+        result["coordinate"] = gap(reference)
+    if not all(torch.isfinite(v).all() for v in result.values()):
+        raise ValueError("Invalid local descriptor")
+    return result
+
+
+def summarize_view(query,ref,raw,links,levels,projector=None,local=None):
     """Raw Qwen states have shape [3,576,1152] in raster order here."""
     n = SIDE**2
     if (query.ndim!=3 or query.shape[:2]!=(len(BLOCKS),n) or (ref is not None and query.shape!=ref.shape)
@@ -132,6 +148,9 @@ def summarize_view(query,ref,raw,links,levels,projector=None):
     corresponding = transport(source,links).view(n,len(BLOCKS),-1).transpose(0,1)
     logit = (2*(spatial(raw,SIDE).flatten()-levels[1])/(levels[1]-levels[0]))
     w = (logit.double().clamp(-4,4)/.5).softmax(0).float() - 1/n
+    if local is not None:
+        wrong = shift(corresponding.transpose(0,1)).transpose(0,1)
+        local.update(local_cues(q,corresponding,wrong,None if ref is None else r))
     maps = rank_maps(logit,distances(q,corresponding),order)
     reps = {"position":w}
     for k,u,v,s in zip(BLOCKS,q,corresponding,r):
@@ -223,9 +242,10 @@ def extract(root,features,model,out,expert,threads=4,limit=None):
                 with np.load(path,allow_pickle=False) as data:
                     raw = torch.from_numpy(data["raw"])
                     match = torch.from_numpy(data["neighbors"])
+                local = {}
                 maps,reps = summarize_view(q,ref if mode=="one" else None,raw,match,
-                                           info["quantiles"][mode],project)
-                for group,bank in (("maps",maps),("reps",reps)):
+                                           info["quantiles"][mode],project,local)
+                for group,bank in (("maps",maps),("reps",reps),("local",local)):
                     for k,x in bank.items():
                         values[mode+"."+group+"."+k].append(x)
             count += 1

@@ -60,6 +60,10 @@ def offline_commands(a):
 
 
 def commands(a):
+    if getattr(a,"study",None)=="sigtransfer":
+        from independent_run import commands as independent_commands
+        yield from independent_commands(a)
+        return
     if getattr(a,"multi",False):
         from multi_run import commands as extra_commands
         yield from extra_commands(a)

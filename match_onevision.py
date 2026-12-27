@@ -20,7 +20,7 @@ from build_visa import digest
 from fresh_index import load_index,local_path,write_json
 from fresh_scores import map_name,SHOTS
 from frozen_towers import Tower,rgb
-from match_alignment import normalized,parse
+from match_alignment import normalized,parse,local_cues
 from task_alignment import standardize
 
 
@@ -114,6 +114,9 @@ def summarize(q,normal,original,fixed,raw,links,levels,net,forward,reverse):
     prior = 2*((forward@raw@forward.T).flatten()-levels[1])/(levels[1]-levels[0])
     w = (prior.double().clamp(-4,4)/.5).softmax(0).float()-1/N
     values = {"maps.prior":prior,"reps.position":w}
+    wrong = shift(v.transpose(0,1)).transpose(0,1)
+    for key,signal in local_cues(q,v,wrong,normal).items():
+        values["local."+key] = signal
     d = 1-(q*v).sum(-1).mean(0)
     valid = torch.ones_like(d,dtype=torch.bool)
     center = centered(d,valid,1)

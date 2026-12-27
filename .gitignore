@@ -113,3 +113,8 @@
 !multi_run.py
 !a_multimaps.py
 !check_siglip.py
+!independent_run.py
+!a_sigtransfer.py
+!a_xresults.py
+!check_conditional.py
+!conditional_cues.py

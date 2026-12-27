@@ -72,7 +72,12 @@ def test():
         @staticmethod
         def project(x):
             return x.reshape(len(x),-1,4*x.size(-1))
-    maps,one = summarize_view(q,r,raw,idx,levels,Project())
+    local = {}
+    maps,one = summarize_view(q,r,raw,idx,levels,Project(),local)
+    assert set(local)=={"aligned","spread","cosine","coordinate","wrong"}
+    torch.testing.assert_close(local["coordinate"],distances(normalized(q),normalized(r)))
+    for key,v in summarize_view(q,r,raw,idx,levels,Project())[0].items():
+        torch.testing.assert_close(v,maps[key],atol=0,rtol=0)
     _,zero = summarize_view(q,None,raw,idx,levels,Project())
     assert "27.coordinate" in one and "27.coordinate" not in zero
     assert not torch.equal(one["27.residual"],zero["27.residual"])

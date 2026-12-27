@@ -33,7 +33,17 @@ def test():
     assert len(jobs)==11 and all((ROOT/(j[0]+".py")).is_file() and "--download" not in j for j in jobs)
     assert [q[q.index("--encoder")+1] for q in jobs if q[0]=="fresh_scores"]==["siglip","texture","qwen35"]
     assert jobs[6][0]==jobs[-1][0]=="fresh_audit" and "--check-only" in jobs[-1]
-    print("OK: detector embedding field, terminal pixel, verified three-expert offline plan")
+    from independent_run import plan as independent
+    a.batch_edits,a.pixels = 1,384**2
+    cross = list(independent(a,root/"generated",root/"transfer",root/"images",root/"qa.json"))
+    assert len(cross)==21 and all((ROOT/(j[0]+".py")).is_file() and "--download" not in j for j in cross)
+    assert [j[0] for j in cross[2:4]]==["fresh_export","fresh_export"]
+    assert [j[0] for j in cross[4:8]]==["matched_qa","paired_answers","matched_qa","option_control"]
+    assert cross[12][0]=="train_writers" and "--mmad" not in cross[12] and "--index" not in cross[12]
+    assert cross[12][cross[12].index("--maps")+1]==root/"generated"/"source_siglip"
+    assert all(j[j.index("--maps")+1].name=="siglip" for j in cross if j[0] in ("writer_eval","matched_qa"))
+    assert len({j[j.index("--output")+1] for j in cross if "--output" in j})==20
+    print("OK: detector embedding field, terminal pixel, verified three-expert offline and cross-model plans")
 
 
 if __name__=="__main__":
