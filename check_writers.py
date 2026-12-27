@@ -102,6 +102,9 @@ def test():
             d,_ = writer.change(parts,q.grid,mode)
             assert torch.all(d.norm(dim=-1)<=writer.budget*q.before.norm(dim=-1)+1e-6)
         assert (torch.equal(delta,writer.change(parts,q.grid,"neutral")[0]))==(kind=="vision")
+        alt,_ = writer.change(parts,q.grid,"appearance_shift")
+        torch.testing.assert_close(delta.norm(dim=1),alt.norm(dim=1))
+        assert torch.equal(alt,delta)==(kind=="linear")
         assert torch.equal(ref.before,before)
         x,h,diff,shots = parts
         blank = h.clone()
@@ -117,6 +120,27 @@ def test():
         perm[:,:-1] = perm[:,:-1].flip(-1)
         same = torch.allclose(delta,writer(x,perm,diff,shots)[0],rtol=2e-5,atol=1e-6)
         assert same==(kind in {"pooled","vision"})
+    from collections import defaultdict
+    from writer_probe import BASE,names,vectors
+    writer_set = {k:ChannelWriter(w,k) for k in [*BASE,"six"]}
+    x = q.before
+    merger = lambda t:t.reshape(-1,4*w)
+    for a in writer_set.values():
+        with torch.no_grad():
+            a.up.weight.normal_(std=.1)
+    for reference in (None,ref.before):
+        for probe in (torch.full_like(heat,.5),heat):
+            stats = defaultdict(list)
+            with torch.no_grad():
+                bank = vectors(writer_set,stats,merger,x,merger(x),q.grid,probe,reference,.05)
+            assert set(bank)==set(names(writer_set))
+            for variant in ("joint","shift","appearance_shift"):
+                if probe[0,0]==.5:
+                    torch.testing.assert_close(bank["change_"+variant],torch.zeros_like(bank["fixed"]))
+                else:
+                    assert bank["change_"+variant].norm()>0
+            if reference is None:
+                torch.testing.assert_close(bank["no_diff"],bank["joint"])
     from writer_run import plan
     for kind in ("channels","target"):
         args = Namespace(workspace=Path("workspace"),output=Path("r"),writer=kind,device="cuda",

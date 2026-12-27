@@ -130,7 +130,7 @@ def identities(index):
 
 
 @torch.inference_mode()
-def encode(index,cache,maps,gate,axis,cfg,merge,out):
+def encode(index,cache,maps,gate,axis,cfg,merge,out,*,reader=representations):
     groups = identities(index)
     settings = parse_json(cache/"config.json")
     expected = parse_json(cache/"complete.json")
@@ -158,7 +158,7 @@ def encode(index,cache,maps,gate,axis,cfg,merge,out):
             replay.append(err)
             for mode in MODES:
                 r = ref if mode=="one" else None
-                reps = representations(gate,axis,merge,x,z,grid,scores[mode][i],r,cfg["budget"])
+                reps = reader(gate,axis,merge,x,z,grid,scores[mode][i],r,cfg["budget"])
                 for method,vector in reps.items():
                     values[mode+"."+method].append(vector)
         if len(grids)!=1:
@@ -246,7 +246,7 @@ def load_bank(banks,p,rows):
     return data,info["grid"]
 
 
-def evaluate(indices,images,out):
+def evaluate(indices,images,out,*,methods_list=METHODS,extra_pairs=None):
     folders = [out/n for n in ("gallery","queries")]
     prep = [parse_json(path/"complete.json") for path in folders]
     if any(a["index_sha256"]!=digest(path) for a,path in zip(prep,indices)):
@@ -274,7 +274,7 @@ def evaluate(indices,images,out):
                 raise ValueError("Positions do not match within product")
             for mode in MODES:
                 methods = {}
-                for method in METHODS:
+                for method in methods_list:
                     name = mode+"."+method
                     scores = compare_types(a[name],b[name],ids,matches)
                     methods[method] = mean(scores)
@@ -284,8 +284,9 @@ def evaluate(indices,images,out):
                   "counts":{k:sum(v["counts"][k] for v in products.values())
                             for k in ("gallery","queries","usable","comparisons")},
                   "macro":{k:mean(v) for k,v in values.items()},"paired":{}}
-        contrasts = [(m,"fixed") for m in METHODS if m!="fixed"]
-        contrasts += [("rank","shift"),("rank","raw"),("contrast","toward"),("rank","rank_pool")]
+        contrasts = [(m,"fixed") for m in methods_list if m!="fixed"]
+        contrasts += ([("rank","shift"),("rank","raw"),("contrast","toward"),("rank","rank_pool")]
+                      if extra_pairs is None else extra_pairs)
         if values:
             for mode in MODES:
                 for u,v in contrasts:

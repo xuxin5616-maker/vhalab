@@ -131,3 +131,4 @@
 !check_bridge.py
 !channel_bridge.py
 !native_review.py
+!writer_probe.py

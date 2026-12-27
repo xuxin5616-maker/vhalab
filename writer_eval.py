@@ -12,7 +12,8 @@ from fusion_eval import maps_for
 from qwen_eval import evaluate,parser
 
 
-CONTROLS = ("neutral","shift","opposite","no_diff","channel_shift")
+DEFAULT_CONTROLS = ("neutral","shift","opposite","no_diff","channel_shift")
+CONTROLS = DEFAULT_CONTROLS+("appearance_shift",)
 
 
 def load(root,kind,device):
@@ -86,6 +87,6 @@ if __name__=="__main__":
     p.add_argument("--writers",type=Path,required=True)
     p.add_argument("--maps",type=Path,required=True)
     p.add_argument("--transfer-expert",action="store_true")
-    p.add_argument("--methods",choices=KINDS+CONTROLS,nargs="+",default=[*DEFAULT_KINDS,*CONTROLS])
+    p.add_argument("--methods",choices=KINDS+CONTROLS,nargs="+",default=[*DEFAULT_KINDS,*DEFAULT_CONTROLS])
     a = p.parse_args()
     evaluate(a,Experiments(a))

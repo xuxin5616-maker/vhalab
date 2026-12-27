@@ -73,7 +73,7 @@ def compare(data):
                  if k not in {"fp","fn","n"}}
         paired = {}
         for baseline in ["rgb","wrong","shift","raw","visual","linear","vision","rank_shift","opposite","neutral","pooled","six",
-                         "mispaired","heat_only","channel_shift","identity","no_heat","no_diff","constant"]:
+                         "mispaired","heat_only","channel_shift","appearance_shift","identity","no_heat","no_diff","constant"]:
             base = cells.get((shots,baseline,t))
             if not base or baseline==method:
                 continue

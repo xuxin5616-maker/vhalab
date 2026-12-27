@@ -66,7 +66,7 @@ class ChannelWriter(nn.Module):
         nn.init.zeros_(self.local.weight)
         nn.init.zeros_(self.local.bias)
 
-    def forward(self,x,desc,diff,shots):
+    def forward(self,x,desc,diff,shots,*,appearance=None):
         if (x.ndim!=2 or x.shape!=diff.shape or x.shape[1]!=self.width or len(x)%self.group**2
                 or desc.shape!=(len(x),self.patch**2+1) or shots not in (0,1)):
             raise ValueError("Expect a registered patch descriptor for every unmerged token")
@@ -88,7 +88,10 @@ class ChannelWriter(nn.Module):
             z = h
         else:
             e = self.heat(h).tanh()
-            v = self.rgb(standardize(x)).tanh()
+            rgb = x if appearance is None else appearance
+            if rgb.shape!=x.shape or not torch.isfinite(rgb).all():
+                raise ValueError("Invalid appearance control")
+            v = self.rgb(standardize(rgb)).tanh()
             u = self.diff(diff.float()).tanh()
             slot = torch.arange(len(x),device=x.device)%(self.group**2)
             seen = torch.full_like(slot,shots)
@@ -127,9 +130,18 @@ class ChannelWriter(nn.Module):
             h = torch.cat((torch.full_like(h[:,:-1],.5),h[:,-1:]),dim=1)
         elif intervention=="no_diff":
             d = torch.zeros_like(d)
-        elif intervention not in {"aligned","opposite","channel_shift"}:
+        elif intervention not in {"aligned","opposite","channel_shift","appearance_shift"}:
             raise ValueError("Unknown channel intervention")
         delta,local = self(x,h,d,shots)
+        if intervention=="appearance_shift" and self.kind!="linear":
+            # Change ONLY the appearance conditioning the writer. Preserve the
+            # actual RGB tokens, tangent plane, energy, heat, mask and slot.
+            v = shift_groups(x,grid,self.group)
+            d_other = shift_groups(d,grid,self.group)
+            alt,_ = self(x,h,d_other,shots,appearance=v)
+            if ((alt.norm(dim=-1)<1e-10)&(delta.norm(dim=-1)>1e-8)).any():
+                raise ValueError("Null appearance control cannot preserve energy")
+            delta = F.normalize(alt,dim=-1,eps=1e-10)*delta.norm(dim=-1,keepdim=True)
         if intervention=="opposite":
             delta = -delta
         if intervention=="channel_shift":
