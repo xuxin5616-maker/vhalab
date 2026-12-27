@@ -22,7 +22,7 @@ def run(mode,gpu,until):
     model = owner/"data"/"checkpoints"/"qwen"/"Qwen3.5-9B"
     local = owner/"data"/"datasets"/"MVTec-AD"
     data = owner/"data"/"vision_alignment"
-    runs = owner/"outputs"/"vision_alignment"
+    runs = (data/"rebuilds") if mode=="rebuild" else owner/"outputs"/"vision_alignment"
     for path in (local,data,runs,model):
         if owner not in path.resolve().parents:
             raise ValueError("Path resolves outside the project owner's work area")
@@ -34,6 +34,8 @@ def run(mode,gpu,until):
     if not (model/"config.json").is_file():
         raise FileNotFoundError(model)
     sys.dont_write_bytecode = True
+    from native_index import describe
+    print("Original VisA layout",describe(owner),flush=True)
     compat = Path(sys.prefix)/"cuda-compat"
     if (compat/"libcuda.so.1").is_file():
         os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None,[str(compat),os.getenv("LD_LIBRARY_PATH")]))
@@ -47,7 +49,7 @@ def run(mode,gpu,until):
                   threads=4,pixels=384**2,until=until,experts_only=False,replicate=use_visa,
                   local_mvtec=local if mode=="offline" else None,batch_edits=1,stage_logs=True,
                   diagnostics=use_visa,ablations=use_visa,dry_run=False,download=use_visa,
-                  check_only=mode=="inspect")
+                  check_only=mode=="inspect",rebuild=mode=="rebuild")
     print("Mode",mode,"Output",out,flush=True)
     server_run.launch(a)
 
@@ -55,7 +57,7 @@ def run(mode,gpu,until):
 if __name__=="__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--gpu",required=True,type=int)
-    parser.add_argument("--mode",required=True,choices=["inspect","offline","visa"])
+    parser.add_argument("--mode",required=True,choices=["inspect","offline","visa","rebuild"])
     parser.add_argument("--until",required=True,help="ISO-8601 time with UTC offset")
     opts = parser.parse_args()
     run(opts.mode,opts.gpu,opts.until)

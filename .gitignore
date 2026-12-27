@@ -62,3 +62,9 @@
 !source_thresholds.py
 !task_alignment.py
 !visa_experts.py
+!check_fresh.py
+!collect_visa_test.py
+!fresh_index.py
+!fresh_scores.py
+!fresh_audit.py
+!native_index.py

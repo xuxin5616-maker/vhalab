@@ -60,6 +60,17 @@ def offline_commands(a):
 
 
 def commands(a):
+    if getattr(a,"rebuild",False):
+        yield ["preflight","--device",a.device,"--output",a.output/"environment.json","--model",a.model]
+        yield ["check_all"]
+        yield ["native_index","--workspace",a.workspace,"--output",a.output,"--download-metadata"]
+        dataset = a.output/"dataset"
+        base = ["fresh_scores","--root",dataset,"--source",a.workspace/"data"/"datasets"/"MVTec-AD",
+                "--device",a.device,"--threads",a.threads]
+        yield [*base,"--encoder","texture"]
+        yield [*base,"--encoder","qwen35","--weights",a.model]
+        yield ["fresh_audit","--root",dataset,"--experts","texture","qwen35"]
+        return
     if getattr(a,"check_only",False):
         yield ["preflight","--device",a.device,"--output",a.output/"environment.json","--model",a.model]
         return

@@ -25,6 +25,29 @@
       ]
     },
     {
+      "name": "Rebuild all VisA maps from local RGB plus pinned GitHub metadata",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/ide_run.py",
+      "console": "internalConsole",
+      "redirectOutput": true,
+      "justMyCode": true,
+      "subProcess": false,
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1"
+      },
+      "args": [
+        "--mode",
+        "rebuild",
+        "--gpu",
+        "${input:gpu}",
+        "--until",
+        "2026-12-28T08:00:00+08:00"
+      ]
+    },
+    {
       "name": "Train on local MVTec and test on 11 held-out products",
       "type": "debugpy",
       "request": "launch",

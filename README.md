@@ -14,4 +14,10 @@ Code for a controlled test of local evidence in frozen Qwen3.5 vision and langua
 
 Compare fixed-score reranking against the input map and its spatial negative control in `budget/report.json`. Inspect question accuracy separately from image score AUROC. Experiments with only a projected readout do not measure the language model.
 
+## Building a separate dataset
+
+Use the manual Rebuild profile with original VisA at `data/datasets/VisA`, MMAD at `data/datasets/MMAD` and MVTec AD at `data/datasets/MVTec-AD`. It checks two pinned public metadata files, fetching missing copies from their original GitHub repositories into a new run folder. Original images, weights and previous heatmaps remain unchanged. All generated files are in a new folder under `data/vision_alignment/rebuilds`.
+
+The pipeline recomputes two independent sets of retrieval maps from the query photographs and frozen weights. The texture baseline uses color and gradients. The visual baseline uses Qwen3.5-9B vision blocks 9, 18 and 27. Both preserve continuous distances and the three matching patch indices. The strict 0-shot model manifest excludes normal references. The 1-shot manifest includes a fixed training normal for the product. Ground truth and MMAD answers stay under `evaluation`. The ratings are not calibrated probabilities. Check the final `checks.json` before using a generated dataset. Do not redistribute the assets.
+
 No private logs, user data, images, predictions or model weights are included. Respect the terms for [MVTec AD](https://www.mvtec.com/research-teaching/datasets/mvtec-ad), [VisA](https://github.com/amazon-science/spot-diff), [MMAD](https://github.com/jam-cc/MMAD), [Qwen](https://huggingface.co/Qwen/Qwen3.5-9B), [DINOv2](https://huggingface.co/facebook/dinov2-small) and [ResNet-18](https://huggingface.co/timm/resnet18.a1_in1k). The nonparametric controls draw inspiration from [AnomalyDINO](https://github.com/dammsi/AnomalyDINO).
