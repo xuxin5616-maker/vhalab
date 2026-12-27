@@ -121,6 +121,18 @@ def test():
     summary = localization_summary({"product":result})
     assert summary["one"]["rank"]["positive"]==1
     assert summary["zero"]["prior"]["alerts"]==summary["zero"]["rank"]["alerts"]
+    from expert_control import calibrated,combine,evaluate
+    equal = calibrated(torch.full((2,32,32),.2),(.1,.2))
+    torch.testing.assert_close(equal,torch.zeros(2,24,24),atol=1e-6,rtol=0)
+    torch.testing.assert_close(calibrated(torch.full_like(equal,.1),(.1,.2)),
+                               -2*torch.ones_like(equal))
+    a = torch.zeros_like(equal)
+    a[1,:3,:3] = 1.
+    fields,pooled = combine(a,a)
+    assert torch.equal(fields["local"],a) and torch.equal(pooled["late"],pooled["local"])
+    assert torch.equal(pooled["shift"],pooled["late"]/2)
+    trial = evaluate(a,a,torch.tensor([False,True]),a)
+    assert trial["patch_ap"]["local"]==1 and trial["patch_ap"]["shift"]<1
     print("OK: exact area transport, zero-shot isolation, grouping, aliases and connector controls")
 
 
