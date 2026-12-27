@@ -87,3 +87,12 @@
 !cross_domain.py
 !a_transfer.py
 !a_summary.py
+!channel_writer.py
+!channel_source.py
+!train_writers.py
+!writer_eval.py
+!check_writers.py
+!writer_run.py
+!a_channels.py
+!a_target.py
+!a_channels_report.py

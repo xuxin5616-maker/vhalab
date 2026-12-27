@@ -60,6 +60,10 @@ def offline_commands(a):
 
 
 def commands(a):
+    if getattr(a,"writer",None):
+        from writer_run import commands as writer_commands
+        yield from writer_commands(a)
+        return
     if getattr(a,"transfer",False):
         from cross_domain import commands as transfer_commands
         yield from transfer_commands(a)

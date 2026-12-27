@@ -72,7 +72,7 @@ def compare(data):
         macro = {k:mean(r[k] for r in by_product.values()) for k in next(iter(by_product.values()))
                  if k not in {"fp","fn","n"}}
         paired = {}
-        for baseline in ["rgb","wrong","shift","raw","visual","rank_shift","opposite","neutral","pooled",
+        for baseline in ["rgb","wrong","shift","raw","visual","linear","vision","rank_shift","opposite","neutral","pooled",
                          "mispaired","heat_only","channel_shift","identity","no_heat","no_diff","constant"]:
             base = cells.get((shots,baseline,t))
             if not base or baseline==method:
