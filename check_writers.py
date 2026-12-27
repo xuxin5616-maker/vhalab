@@ -5,8 +5,10 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
+from alignment import evidence
+from semantic import pixels
 from channel_source import Example,order,prompts
-from channel_writer import KINDS,ChannelWriter,region_loss,standardize
+from channel_writer import KINDS,ChannelWriter,region_loss,six_full,standardize
 from qwen_language import View
 from train_writers import episode
 from writer_eval import CONTROLS
@@ -55,8 +57,20 @@ def test():
     heat = torch.rand(23,31)
     gt = torch.zeros(48)
     gt[:5] = 1.
+    for patch,group in [(14,1),(16,2)]:
+        grid = torch.rand(4*patch,6*patch)
+        valid = torch.ones_like(grid,dtype=torch.bool)
+        dense = pixels(grid,valid.float(),patch,group)
+        torch.testing.assert_close(six_full(dense,patch),evidence(grid,valid,patch,group)[0])
+        dense[0,-1] = .8
+        try:
+            six_full(dense,patch)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Unknown partial coverage accepted")
     for kind in KINDS:
-        writer = ChannelWriter(w,kind,rank=8,patch=3)
+        writer = ChannelWriter(w,kind,rank=8,patch=4 if kind=="six" else 3)
         parts = writer.prepare(q,heat,ref.before)
         assert writer.apply_view(q,None) is q.before
         assert torch.equal(writer.apply_view(q,heat,ref.before),q.before)

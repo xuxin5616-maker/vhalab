@@ -6,7 +6,7 @@ from safetensors import safe_open
 import torch
 
 from build_visa import digest
-from channel_writer import ChannelWriter,KINDS
+from channel_writer import ChannelWriter,DEFAULT_KINDS,KINDS
 from fresh_index import local_path
 from fusion_eval import maps_for
 from qwen_eval import evaluate,parser
@@ -86,6 +86,6 @@ if __name__=="__main__":
     p.add_argument("--writers",type=Path,required=True)
     p.add_argument("--maps",type=Path,required=True)
     p.add_argument("--transfer-expert",action="store_true")
-    p.add_argument("--methods",choices=KINDS+CONTROLS,nargs="+",default=[*KINDS,*CONTROLS])
+    p.add_argument("--methods",choices=KINDS+CONTROLS,nargs="+",default=[*DEFAULT_KINDS,*CONTROLS])
     a = p.parse_args()
     evaluate(a,Experiments(a))

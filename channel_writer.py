@@ -10,7 +10,27 @@ import torch.nn.functional as F
 
 from task_alignment import compare, descriptor, shift_groups, standardize
 
-KINDS = ("linear","vision","pooled","joint")
+DEFAULT_KINDS = ("linear","vision","pooled","joint")
+KINDS = DEFAULT_KINDS+("six",)
+
+
+def six_full(desc,patch):
+    """The original six summaries on complete patches, including valid area.
+
+    Use ceil(5%) as in alignment.evidence with Boolean validity. This control
+    is only for full-frame inputs. A single valid fraction cannot reconstruct
+    the subpixel footprint of padding or crops.
+    """
+    if patch<4 or patch%2 or desc.ndim!=2 or desc.shape[1]!=patch**2+1:
+        raise ValueError("Expected complete, even square patches")
+    valid = desc[:,-1:].float()
+    if ((valid>1e-6)&(valid<1.-1e-6)).any():
+        raise ValueError("Six-number comparison requires fully visible or fully absent patches")
+    scores = desc[:,:-1].float()
+    quadrants = scores.reshape(-1,2,patch//2,2,patch//2).mean((2,4)).flatten(1)
+    peak = scores.topk((patch**2+19)//20,dim=1).values.mean(1,keepdim=True)
+    vals = torch.cat((quadrants,peak),dim=1)
+    return torch.cat((torch.where(valid>1e-6,vals,0.),valid),dim=1)
 
 
 def tangent(delta,x):
@@ -55,6 +75,11 @@ class ChannelWriter(nn.Module):
         if not shots and torch.count_nonzero(diff):
             raise ValueError("A zero-reference input cannot include a normal reference difference")
         h = desc[:,:-1].float()-.5
+        if self.kind=="six":
+            # Same trainable shapes, seed and width as "joint". Repeat only
+            # the five score statistics. Coverage is the sixth outside gate.
+            small = six_full(desc,self.patch)[:,:5]-.5
+            h = small[:,torch.arange(h.shape[1],device=h.device)%5]
         if self.kind=="pooled":
             h = h.mean(-1,keepdim=True).expand_as(h)
         if self.kind=="vision":
