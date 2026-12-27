@@ -96,3 +96,12 @@
 !a_channels.py
 !a_target.py
 !a_channels_report.py
+!reference_paths.py
+!reference_run.py
+!reference_effects.py
+!check_reference.py
+!a_paths.py
+!a_visa_paths.py
+!a_overview.py
+!a_tasks.py
+!a_references.py

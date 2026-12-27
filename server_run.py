@@ -60,6 +60,10 @@ def offline_commands(a):
 
 
 def commands(a):
+    if getattr(a,"paths",None):
+        from reference_run import commands as reference_commands
+        yield from reference_commands(a)
+        return
     if getattr(a,"writer",None):
         from writer_run import commands as writer_commands
         yield from writer_commands(a)
